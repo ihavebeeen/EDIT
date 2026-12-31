@@ -41,21 +41,38 @@ import {
   LoaderCircle,
   FileImage,
   Pencil,
+  Shapes,
 } from "lucide-react";
 import type {
   Draft,
   Slide,
   Selection,
   Media,
+  AssetCatalog,
+  AssetMeta,
+  ImportMode,
+  Point,
+  ShapeKind,
   SlideStyle,
   Field,
 } from "./types/schema";
-import { blankSlide, newDraft, uid } from "./types/schema";
+import { blankSlide, newDraft, uid, legacyCrop } from "./types/schema";
 import * as cmd from "./store/commands";
 import * as db from "./lib/db";
 import { sampleDraft, parseScript } from "./lib/sample";
 const fileName = (i: number) => String(i + 1).padStart(2, "0") + ".png";
 import SlideCanvas from "./components/SlideCanvas";
+import AssetLibrary, { ShapeLibrary } from "./components/AssetLibrary";
+import ShapeInspector from "./components/ShapeInspector";
+import { shapeNames } from "./lib/shapeGeometry";
+import {
+  ASSET_DRAG_TYPE,
+  expandFiles,
+  prepareAsset,
+  prepareBundledAssets,
+  clipboardImages,
+  readDrop,
+} from "./lib/assets";
 import {
   LayoutPicker,
   layoutNames,
@@ -168,6 +185,13 @@ export default function App() {
     [guides, setGuides] = useState(true),
     [leftTab, setLeftTab] = useState<"slides" | "media">("slides"),
     [rightTab, setRightTab] = useState<"design" | "layers">("design"),
+    [mediaTab, setMediaTab] = useState<"photos" | "assets" | "shapes">(
+      "photos",
+    ),
+    [catalog, setCatalog] = useState<AssetCatalog>({ version: 1, assets: [] }),
+    [assetStatus, setAssetStatus] = useState(""),
+    [canvasOver, setCanvasOver] = useState(false),
+    [storageBlocked, setStorageBlocked] = useState(false),
     [modal, setModal] = useState<"script" | "drafts" | "export" | null>(null),
     [script, setScript] = useState(""),
     [draftList, setDraftList] = useState<Draft[]>([]),
@@ -179,6 +203,8 @@ export default function App() {
   const [history, setHistory] = useState({ undo: 0, redo: 0 }),
     undo = useRef<Draft[]>([]),
     redo = useRef<Draft[]>([]),
+    catalogRef = useRef<AssetCatalog>({ version: 1, assets: [] }),
+    importing = useRef(false),
     transaction = useRef<{ base: Draft; recorded: boolean } | null>(null),
     saving = useRef(0),
     active = useRef(true),
@@ -192,6 +218,7 @@ export default function App() {
   const index =
     draft && slide ? draft.slides.findIndex((s) => s.id === slide.id) : 0;
   const layers = slide?.floating ?? [];
+  const photos = draft?.media.filter((m) => m.source !== "asset") ?? [];
   function install(d: Draft) {
     draftRef.current = d;
     setDraft(d);
@@ -268,6 +295,8 @@ export default function App() {
   }
   useEffect(() => {
     active.current = true;
+    const blocked = () => setStorageBlocked(true);
+    window.addEventListener("carousel-storage-blocked", blocked);
     (async () => {
       try {
         navigator.storage?.persist?.().catch(() => false);
@@ -280,8 +309,42 @@ export default function App() {
           d = sampleDraft();
           await db.saveDraft(d);
         }
+        importing.current = true;
         if (active.current) await openDraft(d);
+        try {
+          const initial = await db.listAssetCatalog();
+          setLibrary(initial);
+          importing.current = true;
+          const seeded = await prepareBundledAssets(
+            new Set(initial.assets.map((a) => a.id)),
+            setAssetStatus,
+          );
+          if (seeded.payloads.length) {
+            const next = cmd.importAssetPack(
+              initial,
+              seeded.payloads.map((a) => a.meta),
+              "append",
+            );
+            await db.commitAssetPack(next, seeded.payloads);
+            setLibrary(next);
+          }
+          if (seeded.skipped)
+            toast(
+              "Penpot 에셋 " +
+                seeded.skipped +
+                "개를 불러오지 못했습니다. 새로고침하면 재시도합니다.",
+            );
+        } catch (e) {
+          console.warn(e);
+          toast(
+            "기본 에셋을 불러오지 못했습니다. 새로고침으로 재시도할 수 있습니다.",
+          );
+        } finally {
+          importing.current = false;
+          setAssetStatus("");
+        }
       } catch (e) {
+        importing.current = false;
         console.error(e);
         const d = sampleDraft();
         install(d);
@@ -292,6 +355,7 @@ export default function App() {
     })();
     return () => {
       active.current = false;
+      window.removeEventListener("carousel-storage-blocked", blocked);
       Object.values(urlsRef.current).forEach((u) => URL.revokeObjectURL(u));
     };
   }, []);
@@ -381,6 +445,174 @@ export default function App() {
   function moveSlide(i: number, to: number) {
     mutate((d) => cmd.reorderSlides(d, i, to));
   }
+  function setLibrary(next: AssetCatalog) {
+    catalogRef.current = next;
+    setCatalog(next);
+  }
+  async function registerAssets(
+    files: File[],
+    mode: ImportMode,
+    place = false,
+    at?: Point,
+  ) {
+    const current = draftRef.current,
+      slideId = slide?.id;
+    if (!files.length || !current || !slideId) return;
+    if (importing.current) {
+      toast("에셋을 등록하는 중입니다. 잠시 후 다시 시도하세요.");
+      return;
+    }
+    importing.current = true;
+    setBusy("에셋 읽는 중");
+    try {
+      const { items, skipped } = await expandFiles(files, (m) => setBusy(m));
+      let failed = skipped;
+      const pack =
+        files.length === 1
+          ? files[0].name.replace(/\.zip$/i, "")
+          : "로컬 에셋 " + new Date().toLocaleDateString("ko-KR");
+      const payloads: db.AssetPayload[] = [];
+      for (let i = 0; i < items.length; i++) {
+        setBusy("에셋 등록 " + (i + 1) + " / " + items.length);
+        try {
+          payloads.push(await prepareAsset(items[i], pack));
+        } catch (e) {
+          console.warn(items[i].path, e);
+          failed++;
+        }
+      }
+      if (!payloads.length) {
+        toast("등록 가능한 이미지가 없습니다. 기존 목록은 유지됩니다.");
+        return;
+      }
+      const next = cmd.importAssetPack(
+        catalogRef.current,
+        payloads.map((p) => p.meta),
+        mode,
+      );
+      await db.commitAssetPack(next, payloads);
+      setLibrary(next);
+      if (
+        place &&
+        draftRef.current?.id === current.id &&
+        draftRef.current.slides.some((s) => s.id === slideId)
+      ) {
+        const newUrls = { ...urlsRef.current };
+        const placements = payloads.map((p, i) => ({
+          p,
+          id: uid(),
+          point: at ? { x: at.x + i * 20, y: at.y + i * 20 } : undefined,
+        }));
+        for (const { p } of placements)
+          newUrls[p.meta.id] = URL.createObjectURL(p.render);
+        changeUrls(newUrls);
+        mutate((d) =>
+          placements.reduce(
+            (state, { p, id, point }) =>
+              cmd.placeAsset(state, slideId, p.meta, id, point),
+            d,
+          ),
+        );
+        selectElement({ kind: "layer", id: placements.at(-1)!.id });
+      }
+      setLeftTab("media");
+      setMediaTab("assets");
+      toast(
+        payloads.length +
+          "개 에셋 등록" +
+          (place ? " 및 배치" : "") +
+          (failed ? " · " + failed + "개 제외" : ""),
+      );
+    } catch (e) {
+      console.error(e);
+      toast(
+        "에셋 등록 실패: " +
+          (e instanceof Error ? e.message : "다시 시도해 주세요."),
+      );
+    } finally {
+      importing.current = false;
+      setBusy("");
+    }
+  }
+  async function placeLibraryAsset(asset: AssetMeta, at?: Point) {
+    const current = draftRef.current,
+      slideId = slide?.id;
+    if (!current || !slideId) return;
+    try {
+      if (!urlsRef.current[asset.id]) {
+        const blob = await db.getAssetBlob(asset.id);
+        if (!blob) throw new Error("원본이 없습니다.");
+        if (draftRef.current?.id !== current.id) return;
+        changeUrls({
+          ...urlsRef.current,
+          [asset.id]: URL.createObjectURL(blob),
+        });
+      }
+      const id = uid();
+      mutate((d) => cmd.placeAsset(d, slideId, asset, id, at));
+      selectElement({ kind: "layer", id });
+    } catch (e) {
+      toast("에셋을 배치하지 못했습니다.");
+      console.error(e);
+    }
+  }
+  function addPresetShape(kind: ShapeKind) {
+    if (!slide) return;
+    const id = uid();
+    mutate((d) => cmd.addShape(d, slide.id, kind, id));
+    selectElement({ kind: "layer", id });
+  }
+  function getDropPoint(e: DragEvent): Point | undefined {
+    const element = viewport.current?.querySelector(
+      ".interactive.slide-canvas",
+    );
+    if (!element) return;
+    const box = element.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1080, (e.clientX - box.left) / scale)),
+      y: Math.max(
+        0,
+        Math.min(
+          draftRef.current?.height ?? 1350,
+          (e.clientY - box.top) / scale,
+        ),
+      ),
+    };
+  }
+  async function dropOnCanvas(e: DragEvent) {
+    const id = e.dataTransfer.getData(ASSET_DRAG_TYPE),
+      asset = catalogRef.current.assets.find((a) => a.id === id && a.visible);
+    if (!asset && !e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setCanvasOver(false);
+    const at = getDropPoint(e);
+    if (asset) {
+      await placeLibraryAsset(asset, at);
+      return;
+    }
+    try {
+      const files = await readDrop(e.dataTransfer);
+      if (files.some((f) => /\.zip$/i.test(f.name)))
+        await registerAssets(files, "append");
+      else await registerAssets(files, "append", true, at);
+    } catch {
+      toast("파일을 읽지 못했습니다.");
+    }
+  }
+  useEffect(() => {
+    const paste = (e: ClipboardEvent) => {
+      if (modal || busy || !slide) return;
+      const files = clipboardImages(e.clipboardData);
+      if (!files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      (document.activeElement as HTMLElement)?.blur();
+      void registerAssets(files, "append", true);
+    };
+    window.addEventListener("paste", paste, true);
+    return () => window.removeEventListener("paste", paste, true);
+  }, [draft, slide?.id, modal, busy]);
   async function addFiles(files: FileList | File[], asLayer = false) {
     const current = draftRef.current,
       slideId = slide?.id;
@@ -509,7 +741,11 @@ export default function App() {
         selection.kind === "layer"
       ) {
         e.preventDefault();
-        mutate((d) => cmd.removeFloatingElement(d, slide.id, selection.id));
+        mutate((d) =>
+          selectedLayer?.kind === "shape"
+            ? cmd.removeShape(d, slide.id, selection.id)
+            : cmd.removeFloatingElement(d, slide.id, selection.id),
+        );
         setSelection(null);
         return;
       }
@@ -630,7 +866,10 @@ export default function App() {
   if (!draft || !slide)
     return (
       <div className="loading-screen">
-        <LoaderCircle className="spin" /> 작업실을 준비하는 중...
+        <LoaderCircle className="spin" />{" "}
+        {storageBlocked
+          ? "기존 편집기 탭을 닫으면 초안 마이그레이션이 계속됩니다."
+          : "작업실을 준비하는 중..."}
       </div>
     );
   const rang = (
@@ -839,72 +1078,107 @@ export default function App() {
             </>
           ) : (
             <>
-              <div className="panel-intro">
-                <div>
-                  <h2>미디어 서랍</h2>
-                  <p>로컬 이미지 {draft.media.length}개</p>
-                </div>
-                <IconButton
-                  title="사진 업로드"
-                  onClick={() => fileInput.current?.click()}
+              <div className="media-subtabs" aria-label="미디어 유형">
+                <button
+                  className={mediaTab === "photos" ? "current" : ""}
+                  onClick={() => setMediaTab("photos")}
                 >
-                  <Upload size={19} />
-                </IconButton>
+                  사진
+                </button>
+                <button
+                  className={mediaTab === "assets" ? "current" : ""}
+                  onClick={() => setMediaTab("assets")}
+                >
+                  에셋
+                </button>
+                <button
+                  className={mediaTab === "shapes" ? "current" : ""}
+                  onClick={() => setMediaTab("shapes")}
+                >
+                  도형
+                </button>
               </div>
-              <div className="media-scroll">
-                <button
-                  className={"upload-zone" + (dragOver ? " dragging" : "")}
-                  onClick={() => fileInput.current?.click()}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragOver(true);
-                  }}
-                  onDragLeave={() => setDragOver(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragOver(false);
-                    void addFiles(e.dataTransfer.files);
-                  }}
-                >
-                  <ImageIcon size={27} />
-                  <strong>사진을 끌어다 놓기</strong>
-                  <span>또는 클릭하여 파일 선택</span>
-                </button>
-                <button
-                  className="button secondary full"
-                  disabled={!draft.media.length}
-                  onClick={() => mutate(cmd.autoMatch)}
-                >
-                  파일명 순 자동 매칭
-                </button>
-                <div className="media-grid">
-                  {draft.media.map((m) => (
-                    <div className="media-card" key={m.id}>
-                      <button
-                        className="media-image"
-                        title="사진 슬롯에 적용"
-                        onClick={() => applyMedia(m)}
-                      >
-                        <img src={urls[m.id]} alt={m.name} />
-                      </button>
-                      <div className="media-caption">
-                        <span title={m.name}>{m.name}</span>
-                        <IconButton
-                          title="자유 레이어로 추가"
-                          onClick={() => addLayer(m)}
-                        >
-                          <Plus size={15} />
-                        </IconButton>
-                      </div>
+              {mediaTab === "assets" ? (
+                <>
+                  {assetStatus && <p className="asset-status">{assetStatus}</p>}
+                  <AssetLibrary
+                    assets={catalog.assets}
+                    onImport={(files, mode) => registerAssets(files, mode)}
+                    onPlace={placeLibraryAsset}
+                  />
+                </>
+              ) : mediaTab === "shapes" ? (
+                <ShapeLibrary onAdd={addPresetShape} />
+              ) : (
+                <>
+                  <div className="panel-intro">
+                    <div>
+                      <h2>미디어 서랍</h2>
+                      <p>로컬 이미지 {photos.length}개</p>
                     </div>
-                  ))}
-                </div>
-                {draft.media.length === 0 && (
-                  <p className="empty-note">
-                    업로드한 사진을 클릭하면 선택한 슬라이드에 적용됩니다.
-                  </p>
-                )}
-              </div>
+                    <IconButton
+                      title="사진 업로드"
+                      onClick={() => fileInput.current?.click()}
+                    >
+                      <Upload size={19} />
+                    </IconButton>
+                  </div>
+                  <div className="media-scroll">
+                    <button
+                      className={"upload-zone" + (dragOver ? " dragging" : "")}
+                      onClick={() => fileInput.current?.click()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOver(true);
+                      }}
+                      onDragLeave={() => setDragOver(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragOver(false);
+                        void addFiles(e.dataTransfer.files);
+                      }}
+                    >
+                      <ImageIcon size={27} />
+                      <strong>사진을 끌어다 놓기</strong>
+                      <span>또는 클릭하여 파일 선택</span>
+                    </button>
+                    <button
+                      className="button secondary full"
+                      disabled={!photos.length}
+                      onClick={() => mutate(cmd.autoMatch)}
+                    >
+                      파일명 순 자동 매칭
+                    </button>
+                    <div className="media-grid">
+                      {photos.map((m) => (
+                        <div className="media-card" key={m.id}>
+                          <button
+                            className="media-image"
+                            title="사진 슬롯에 적용"
+                            onClick={() => applyMedia(m)}
+                          >
+                            <img src={urls[m.id]} alt={m.name} />
+                          </button>
+                          <div className="media-caption">
+                            <span title={m.name}>{m.name}</span>
+                            <IconButton
+                              title="자유 레이어로 추가"
+                              onClick={() => addLayer(m)}
+                            >
+                              <Plus size={15} />
+                            </IconButton>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {photos.length === 0 && (
+                      <p className="empty-note">
+                        업로드한 사진을 클릭하면 선택한 슬라이드에 적용됩니다.
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
             </>
           )}
           <input
@@ -921,11 +1195,15 @@ export default function App() {
           <input
             ref={layerInput}
             type="file"
-            accept="image/*"
+            accept=".png,.webp,.jpg,.jpeg,.svg"
             multiple
             hidden
             onChange={(e) => {
-              void addFiles(e.target.files ?? [], true);
+              void registerAssets(
+                Array.from(e.target.files ?? []),
+                "append",
+                true,
+              );
               e.target.value = "";
             }}
           />
@@ -967,7 +1245,24 @@ export default function App() {
           </div>
           <div
             ref={viewport}
-            className="canvas-viewport"
+            className={
+              "canvas-viewport" + (canvasOver ? " asset-drag-over" : "")
+            }
+            onDragOver={(e) => {
+              if (
+                e.dataTransfer.types.includes("Files") ||
+                e.dataTransfer.types.includes(ASSET_DRAG_TYPE)
+              ) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+                setCanvasOver(true);
+              }
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node))
+                setCanvasOver(false);
+            }}
+            onDrop={(e) => void dropOnCanvas(e)}
             onPointerDown={(e) => {
               if (e.target === e.currentTarget) setSelection(null);
             }}
@@ -1297,10 +1592,19 @@ export default function App() {
                             selectElement({ kind: "layer", id: l.id })
                           }
                         >
-                          <img src={urls[l.assetId]} alt="" />
+                          {l.kind === "shape" ? (
+                            <span className="shape-mini">
+                              <Shapes size={18} />
+                            </span>
+                          ) : (
+                            <img src={urls[l.assetId]} alt="" />
+                          )}
                           <span>
-                            {draft.media.find((m) => m.id === l.assetId)
-                              ?.name ?? "이미지"}
+                            {l.kind === "shape"
+                              ? shapeNames[l.shape.kind] +
+                                (l.shape.text ? " · " + l.shape.text : "")
+                              : (draft.media.find((m) => m.id === l.assetId)
+                                  ?.name ?? "이미지")}
                           </span>
                           <Layers size={14} />
                         </button>
@@ -1353,6 +1657,91 @@ export default function App() {
                         end={end}
                       />
                     </Section>
+                    {selectedLayer.kind === "shape" ? (
+                      <ShapeInspector
+                        layer={selectedLayer}
+                        begin={begin}
+                        end={end}
+                        onChange={(patch) =>
+                          mutate((d) =>
+                            cmd.updateShapeProps(
+                              d,
+                              slide.id,
+                              selectedLayer.id,
+                              patch,
+                            ),
+                          )
+                        }
+                      />
+                    ) : (
+                      <Section title="이미지 크롭">
+                        <Range
+                          label="크롭 X"
+                          value={(selectedLayer.crop ?? legacyCrop).x}
+                          min={0}
+                          max={100}
+                          unit="%"
+                          onChange={(x) =>
+                            layerChange(selectedLayer.id, {
+                              crop: {
+                                ...(selectedLayer.crop ?? legacyCrop),
+                                x,
+                                fit: "cover",
+                              },
+                            })
+                          }
+                          begin={begin}
+                          end={end}
+                        />
+                        <Range
+                          label="크롭 Y"
+                          value={(selectedLayer.crop ?? legacyCrop).y}
+                          min={0}
+                          max={100}
+                          unit="%"
+                          onChange={(y) =>
+                            layerChange(selectedLayer.id, {
+                              crop: {
+                                ...(selectedLayer.crop ?? legacyCrop),
+                                y,
+                                fit: "cover",
+                              },
+                            })
+                          }
+                          begin={begin}
+                          end={end}
+                        />
+                        <Range
+                          label="크롭 확대"
+                          value={(selectedLayer.crop ?? legacyCrop).zoom}
+                          min={1}
+                          max={5}
+                          step={0.05}
+                          unit="×"
+                          onChange={(zoom) =>
+                            layerChange(selectedLayer.id, {
+                              crop: {
+                                ...(selectedLayer.crop ?? legacyCrop),
+                                zoom,
+                                fit: "cover",
+                              },
+                            })
+                          }
+                          begin={begin}
+                          end={end}
+                        />
+                        <button
+                          className="button secondary full"
+                          onClick={() =>
+                            layerChange(selectedLayer.id, {
+                              crop: { x: 50, y: 50, zoom: 1, fit: "cover" },
+                            })
+                          }
+                        >
+                          크롭 초기화
+                        </button>
+                      </Section>
+                    )}
                     <Section title="레이어 순서">
                       <div className="layer-order">
                         <button
@@ -1390,11 +1779,13 @@ export default function App() {
                         className="button danger full"
                         onClick={() => {
                           mutate((d) =>
-                            cmd.removeFloatingElement(
-                              d,
-                              slide.id,
-                              selectedLayer.id,
-                            ),
+                            selectedLayer.kind === "shape"
+                              ? cmd.removeShape(d, slide.id, selectedLayer.id)
+                              : cmd.removeFloatingElement(
+                                  d,
+                                  slide.id,
+                                  selectedLayer.id,
+                                ),
                           );
                           setSelection(null);
                         }}

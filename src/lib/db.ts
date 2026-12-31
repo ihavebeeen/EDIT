@@ -1,19 +1,63 @@
-import type { Draft } from "../types/schema";
+import {
+  migrateDraft,
+  type Draft,
+  type AssetCatalog,
+  type AssetMeta,
+} from "../types/schema";
+export type AssetPayload = {
+  meta: AssetMeta;
+  original: Blob;
+  render: Blob;
+  thumb: Blob;
+};
+type Store = "drafts" | "blobs" | "assetMeta" | "assetBlobs" | "assetThumbs";
 let connection: Promise<IDBDatabase> | undefined;
 function db() {
   return (connection ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open("carousel-studio", 1);
+    const req = indexedDB.open("carousel-studio", 2);
     req.onupgradeneeded = () => {
-      const d = req.result;
-      d.createObjectStore("drafts", { keyPath: "id" });
-      d.createObjectStore("blobs");
+      const d = req.result,
+        tx = req.transaction!;
+      if (!d.objectStoreNames.contains("drafts"))
+        d.createObjectStore("drafts", { keyPath: "id" });
+      if (!d.objectStoreNames.contains("blobs")) d.createObjectStore("blobs");
+      if (!d.objectStoreNames.contains("assetMeta"))
+        d.createObjectStore("assetMeta", { keyPath: "id" });
+      if (!d.objectStoreNames.contains("assetBlobs"))
+        d.createObjectStore("assetBlobs");
+      if (!d.objectStoreNames.contains("assetThumbs"))
+        d.createObjectStore("assetThumbs");
+      const cursor = tx.objectStore("drafts").openCursor();
+      cursor.onsuccess = () => {
+        const c = cursor.result;
+        if (c) {
+          if (c.value.version === 1) c.update(migrateDraft(c.value));
+          c.continue();
+        }
+      };
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const d = req.result;
+      d.onversionchange = () => {
+        d.close();
+        connection = undefined;
+      };
+      resolve(d);
+    };
+    req.onerror = () => {
+      connection = undefined;
+      reject(req.error);
+    };
+    req.onblocked = () => {
+      window.dispatchEvent(new Event("carousel-storage-blocked"));
+      console.warn(
+        "Close other Carousel Studio tabs to upgrade local storage.",
+      );
+    };
   }));
 }
 async function operation<T>(
-  store: "drafts" | "blobs",
+  store: Store,
   mode: IDBTransactionMode,
   action: (s: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
@@ -25,8 +69,10 @@ async function operation<T>(
     tx.onabort = tx.onerror = () => reject(tx.error || r.error);
   });
 }
-export const listDrafts = () =>
-  operation<Draft[]>("drafts", "readonly", (s) => s.getAll());
+export const listDrafts = async () =>
+  (await operation<Draft[]>("drafts", "readonly", (s) => s.getAll())).map((d) =>
+    migrateDraft(d),
+  );
 export const saveDraft = (d: Draft) =>
   operation("drafts", "readwrite", (s) => s.put(d));
 export const deleteDraft = (id: string) =>
@@ -35,11 +81,55 @@ export const saveBlob = (id: string, blob: Blob) =>
   operation("blobs", "readwrite", (s) => s.put(blob, id));
 export const getBlob = (id: string) =>
   operation<Blob | undefined>("blobs", "readonly", (s) => s.get(id));
+export const listAssetCatalog = async (): Promise<AssetCatalog> => ({
+  version: 1,
+  assets: await operation<AssetMeta[]>("assetMeta", "readonly", (s) =>
+    s.getAll(),
+  ),
+});
+export const getAssetThumb = (id: string) =>
+  operation<Blob | undefined>("assetThumbs", "readonly", (s) => s.get(id));
+export async function getAssetBlob(id: string) {
+  return (
+    await operation<{ original: Blob; render: Blob } | undefined>(
+      "assetBlobs",
+      "readonly",
+      (s) => s.get(id),
+    )
+  )?.render;
+}
+export async function commitAssetPack(
+  catalog: AssetCatalog,
+  payloads: AssetPayload[],
+) {
+  const d = await db();
+  return new Promise<void>((resolve, reject) => {
+    const tx = d.transaction(
+        ["assetMeta", "assetBlobs", "assetThumbs"],
+        "readwrite",
+      ),
+      meta = tx.objectStore("assetMeta"),
+      blobs = tx.objectStore("assetBlobs"),
+      thumbs = tx.objectStore("assetThumbs");
+    catalog.assets.forEach((a) => meta.put(a));
+    payloads.forEach((a) => {
+      blobs.put({ original: a.original, render: a.render }, a.meta.id);
+      thumbs.put(a.thumb, a.meta.id);
+    });
+    tx.oncomplete = () => resolve();
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
 export async function loadUrls(d: Draft) {
+  const ids = new Set(d.media.map((m) => m.id));
+  for (const s of d.slides) {
+    if (s.photo.assetId) ids.add(s.photo.assetId);
+    for (const l of s.floating) if (l.kind !== "shape") ids.add(l.assetId);
+  }
   const entries = await Promise.all(
-    d.media.map(async (m) => {
-      const blob = await getBlob(m.id);
-      return [m.id, blob ? URL.createObjectURL(blob) : ""] as const;
+    [...ids].map(async (id) => {
+      const blob = (await getBlob(id)) ?? (await getAssetBlob(id));
+      return [id, blob ? URL.createObjectURL(blob) : ""] as const;
     }),
   );
   return Object.fromEntries(entries);

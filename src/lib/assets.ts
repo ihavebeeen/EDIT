@@ -1,0 +1,341 @@
+import { uid, type AssetMeta } from "../types/schema";
+import type { AssetPayload } from "./db";
+const types: Record<string, string> = {
+  png: "image/png",
+  webp: "image/webp",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  svg: "image/svg+xml",
+};
+export const ASSET_DRAG_TYPE = "application/x-carousel-asset";
+export const ASSET_ACCEPT = ".png,.webp,.jpg,.jpeg,.svg,.zip";
+export type SourceAsset = { path: string; blob: Blob };
+export type ReadReport = { items: SourceAsset[]; skipped: number };
+const maxFile = 40 * 1024 * 1024;
+const maxEntries = 2500;
+const maxTotal = 250 * 1024 * 1024;
+export function normalizePath(path: string): string {
+  return path
+    .replace(/\\/g, "/")
+    .normalize("NFC")
+    .split("/")
+    .filter(Boolean)
+    .join("/");
+}
+function supported(path: string) {
+  const parts = normalizePath(path).split("/");
+  return (
+    parts.length > 0 &&
+    parts.every((s) => s !== "__MACOSX" && !s.startsWith(".")) &&
+    !!types[parts.at(-1)!.split(".").at(-1)!.toLowerCase()]
+  );
+}
+function zipName(bytes: Uint8Array | number[]): string {
+  const data = Uint8Array.from(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true })
+      .decode(data)
+      .normalize("NFC");
+  } catch {
+    try {
+      return new TextDecoder("euc-kr", { fatal: true })
+        .decode(data)
+        .normalize("NFC");
+    } catch {
+      return new TextDecoder("utf-8").decode(data).normalize("NFC");
+    }
+  }
+}
+export async function expandFiles(
+  files: File[],
+  progress?: (message: string) => void,
+): Promise<ReadReport> {
+  const items: SourceAsset[] = [];
+  let skipped = 0,
+    total = 0;
+  for (const file of files) {
+    const path = normalizePath(file.webkitRelativePath || file.name);
+    if (path.split("/").some((p) => p === "__MACOSX" || p.startsWith("."))) {
+      skipped++;
+      continue;
+    }
+    if (/\.zip$/i.test(path)) {
+      if (file.size > 250 * 1024 * 1024)
+        throw new Error("ZIP은 250MB 이하로 나누어 주세요.");
+      const { default: JSZip } = await import("jszip");
+      const zip = await JSZip.loadAsync(await file.arrayBuffer(), {
+        decodeFileName: zipName,
+      });
+      const entries = Object.values(zip.files);
+      let i = 0;
+      for (const entry of entries) {
+        if (entry.dir) continue;
+        const name = normalizePath(entry.name);
+        if (
+          !supported(name) ||
+          (entry.unsafeOriginalName && !supported(entry.unsafeOriginalName)) ||
+          items.length >= maxEntries ||
+          total >= maxTotal
+        ) {
+          skipped++;
+          continue;
+        }
+        progress?.("ZIP 해제 중 " + ++i + " / " + entries.length);
+        try {
+          const bytes = await entry.async("uint8array");
+          if (
+            bytes.byteLength > maxFile ||
+            total + bytes.byteLength > maxTotal
+          ) {
+            skipped++;
+            continue;
+          }
+          total += bytes.byteLength;
+          const ext = name.split(".").at(-1)!.toLowerCase();
+          items.push({
+            path: name,
+            blob: new Blob([bytes as Uint8Array<ArrayBuffer>], {
+              type: types[ext],
+            }),
+          });
+        } catch {
+          skipped++;
+        }
+      }
+    } else if (
+      supported(path) &&
+      file.size <= maxFile &&
+      items.length < maxEntries &&
+      total + file.size <= maxTotal
+    ) {
+      total += file.size;
+      items.push({ path, blob: file });
+    } else skipped++;
+  }
+  return { items, skipped };
+}
+// Browser folder drops require walking entry batches until readEntries returns empty.
+type Entry = {
+  name: string;
+  fullPath: string;
+  isFile: boolean;
+  isDirectory: boolean;
+  file?: (ok: (f: File) => void, fail: (e: unknown) => void) => void;
+  createReader?: () => {
+    readEntries: (ok: (e: Entry[]) => void, fail: (e: unknown) => void) => void;
+  };
+};
+export async function readDrop(dt: DataTransfer): Promise<File[]> {
+  const entries = Array.from(dt.items)
+    .filter((i) => i.kind === "file")
+    .map((i) => i.webkitGetAsEntry?.() as unknown as Entry | null)
+    .filter((e): e is Entry => !!e);
+  const raw = Array.from(dt.files);
+  if (!entries.length) return raw;
+  const files: File[] = [];
+  async function walk(e: Entry) {
+    if (
+      e.name === "__MACOSX" ||
+      e.name.startsWith(".") ||
+      files.length >= maxEntries
+    )
+      return;
+    if (e.isFile && e.file) {
+      const f = await new Promise<File>((resolve, reject) =>
+        e.file!(resolve, reject),
+      );
+      Object.defineProperty(f, "webkitRelativePath", {
+        value: e.fullPath.replace(/^\//, ""),
+      });
+      files.push(f);
+    }
+    if (e.isDirectory && e.createReader) {
+      const reader = e.createReader();
+      while (files.length < maxEntries) {
+        const batch = await new Promise<Entry[]>((resolve, reject) =>
+          reader.readEntries(resolve, reject),
+        );
+        if (!batch.length) break;
+        for (const child of batch) await walk(child);
+      }
+    }
+  }
+  for (const e of entries) await walk(e);
+  return files;
+}
+function safeCss(value: string) {
+  return (
+    !/@import|expression\s*\(|javascript\s*:|behavior\s*:/i.test(value) &&
+    Array.from(value.matchAll(/url\(\s*['"]?([^)'"]+)/gi)).every((m) =>
+      m[1].trim().startsWith("#"),
+    )
+  );
+}
+export async function sanitizeSvg(blob: Blob): Promise<Blob> {
+  const text = await blob.text();
+  if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw new Error("SVG 문서 형식 제한");
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml"),
+    root = doc.documentElement;
+  if (root.localName !== "svg" || doc.querySelector("parsererror"))
+    throw new Error("SVG 형식 오류");
+  for (const el of Array.from(doc.querySelectorAll("*"))) {
+    if (
+      [
+        "script",
+        "foreignobject",
+        "iframe",
+        "object",
+        "embed",
+        "link",
+        "audio",
+        "video",
+        "animate",
+        "animatetransform",
+        "animatemotion",
+        "set",
+      ].includes(el.localName.toLowerCase())
+    ) {
+      el.remove();
+      continue;
+    }
+    if (
+      el.localName.toLowerCase() === "style" &&
+      !safeCss(el.textContent ?? "")
+    ) {
+      el.remove();
+      continue;
+    }
+    for (const a of Array.from(el.attributes)) {
+      const key = a.localName.toLowerCase(),
+        v = a.value.trim();
+      if (
+        key.startsWith("on") ||
+        key === "base" ||
+        key === "src" ||
+        key === "srcset" ||
+        (key === "href" &&
+          !v.startsWith("#") &&
+          !/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=\s]+$/i.test(v)) ||
+        !safeCss(v)
+      )
+        el.removeAttributeNode(a);
+    }
+  }
+  return new Blob([new XMLSerializer().serializeToString(root)], {
+    type: "image/svg+xml",
+  });
+}
+function toBlob(canvas: HTMLCanvasElement) {
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error("썸네일 생성 실패"))),
+      "image/webp",
+      0.82,
+    ),
+  );
+}
+export async function prepareAsset(
+  source: SourceAsset,
+  pack: string,
+  stableId?: string,
+): Promise<AssetPayload> {
+  const path = normalizePath(source.path),
+    name = path.split("/").at(-1)!,
+    ext = name.split(".").at(-1)!.toLowerCase();
+  if (!supported(path) || source.blob.size > maxFile)
+    throw new Error("지원하지 않는 에셋");
+  // Original bytes retained separately. External SVG is sanitized and only loaded as an img.
+  const original = source.blob,
+    render =
+      ext === "svg"
+        ? await sanitizeSvg(original)
+        : original.slice(0, original.size, types[ext]);
+  const url = URL.createObjectURL(render);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const width = img.naturalWidth,
+      height = img.naturalHeight;
+    if (!width || !height || width * height > 120_000_000)
+      throw new Error("이미지 크기 제한");
+    const canvas = document.createElement("canvas"),
+      scale = Math.min(1, 160 / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const thumb = await toBlob(canvas);
+    const category = path.split("/").slice(0, -1).join("/") || "미분류";
+    const meta: AssetMeta = {
+      id: stableId ?? uid(),
+      name,
+      type: types[ext],
+      width,
+      height,
+      category,
+      path,
+      pack,
+      createdAt: Date.now(),
+      visible: true,
+    };
+    return { meta, original, render, thumb };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+export function clipboardImages(dt: DataTransfer | null) {
+  if (!dt) return [];
+  return Array.from(dt.items)
+    .filter((i) => i.kind === "file" && i.type.startsWith("image/"))
+    .map((i) => i.getAsFile())
+    .filter((f): f is File => !!f)
+    .map((f, i) => {
+      const ext = Object.keys(types).find((e) => types[e] === f.type) || "png";
+      return new File(
+        [f],
+        supported(f.name)
+          ? f.name
+          : "clipboard-" + Date.now() + "-" + i + "." + ext,
+        { type: f.type },
+      );
+    });
+}
+// Bundled Penpot SVGs are same-origin release files; once loaded, all rendering uses local Blobs.
+export async function prepareBundledAssets(
+  existingIds: Set<string>,
+  progress?: (message: string) => void,
+) {
+  const base = new URL("./penpot-assets/", document.baseURI);
+  const response = await fetch(new URL("manifest.json", base));
+  if (!response.ok) throw new Error("Penpot 에셋 팩을 불러오지 못했습니다.");
+  const entries = (await response.json()) as {
+    id: string;
+    path: string;
+    file: string;
+  }[];
+  const missing = entries.filter((e) => !existingIds.has(e.id)),
+    payloads: AssetPayload[] = [];
+  let skipped = 0;
+  for (const entry of missing) {
+    progress?.(
+      "Penpot 에셋 " + (payloads.length + skipped + 1) + "/" + missing.length,
+    );
+    try {
+      if (!/^[\w.-]+\.svg$/.test(entry.file))
+        throw new Error("Invalid bundled asset");
+      const r = await fetch(new URL(entry.file, base));
+      if (!r.ok) throw new Error("Asset load failed");
+      payloads.push(
+        await prepareAsset(
+          { path: entry.path, blob: await r.blob() },
+          "Penpot · G01",
+          entry.id,
+        ),
+      );
+    } catch (e) {
+      console.warn("Bundled Penpot asset skipped", entry.path, e);
+      skipped++;
+    }
+  }
+  return { payloads, skipped, total: entries.length };
+}

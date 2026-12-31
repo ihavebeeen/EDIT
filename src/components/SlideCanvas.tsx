@@ -8,10 +8,13 @@ import {
 import type {
   Field,
   FloatingElement,
+  LayerPatch,
   Point,
   Selection,
   Slide,
 } from "../types/schema";
+import ShapeGraphic from "./ShapeGraphic";
+import { legacyCrop } from "../types/schema";
 import { Move, ImagePlus } from "lucide-react";
 
 type Handlers = {
@@ -20,7 +23,7 @@ type Handlers = {
   end: () => void;
   field: (field: Field, text: string) => void;
   offset: (field: Field, p: Point) => void;
-  layer: (id: string, p: Partial<FloatingElement>) => void;
+  layer: (id: string, p: LayerPatch) => void;
   photo: (x: number, y: number) => void;
 };
 type Props = {
@@ -502,12 +505,36 @@ export default function SlideCanvas({
           }}
           onPointerDown={interactive ? (e) => moveLayer(e, l) : undefined}
         >
-          <img
-            draggable={false}
-            src={urls[l.assetId] || undefined}
-            alt=""
-            style={{ opacity: l.opacity }}
-          />
+          {l.kind === "shape" ? (
+            <ShapeGraphic
+              width={l.width}
+              height={l.height}
+              props={l.shape}
+              opacity={l.opacity}
+            />
+          ) : (
+            <div className="layer-image-crop" style={{ opacity: l.opacity }}>
+              <img
+                draggable={false}
+                src={urls[l.assetId] || undefined}
+                alt=""
+                style={{
+                  objectFit: (l.crop ?? legacyCrop).fit,
+                  objectPosition:
+                    (l.crop ?? legacyCrop).x +
+                    "% " +
+                    (l.crop ?? legacyCrop).y +
+                    "%",
+                  transform: "scale(" + (l.crop ?? legacyCrop).zoom + ")",
+                  transformOrigin:
+                    (l.crop ?? legacyCrop).x +
+                    "% " +
+                    (l.crop ?? legacyCrop).y +
+                    "%",
+                }}
+              />
+            </div>
+          )}
           {isSelected("layer", l.id) && (
             <>
               <div className="rotate-stem" />

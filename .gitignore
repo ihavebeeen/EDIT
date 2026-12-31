@@ -4,3 +4,5 @@ dist/
 .DS_Store
 .test/
 *.zip
+__pycache__/
+*.pyc

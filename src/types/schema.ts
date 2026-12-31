@@ -19,9 +19,8 @@ export type Photo = {
   y: number;
   zoom: number;
 };
-export type FloatingElement = {
+export type LayerGeometry = {
   id: string;
-  assetId: string;
   x: number;
   y: number;
   width: number;
@@ -29,6 +28,59 @@ export type FloatingElement = {
   rotation: number;
   opacity: number;
 };
+export type Crop = {
+  x: number;
+  y: number;
+  zoom: number;
+  fit: "cover" | "fill";
+};
+export const shapeKinds = [
+  "speech",
+  "shout",
+  "thought",
+  "arrow",
+  "curve-arrow",
+  "badge",
+  "highlight-box",
+  "underline",
+] as const;
+export type ShapeKind = (typeof shapeKinds)[number];
+export type ShapeProps = {
+  kind: ShapeKind;
+  text: string;
+  fontSize: number;
+  fill: string;
+  textColor: string;
+  stroke: string;
+  strokeWidth: number;
+  radius: number;
+  tailDirection: "top" | "right" | "bottom" | "left";
+  tailLength: number;
+};
+export type ImageLayer = LayerGeometry & {
+  kind?: "image";
+  assetId: string;
+  crop?: Crop;
+};
+export type ShapeLayer = LayerGeometry & {
+  kind: "shape";
+  shape: ShapeProps;
+  assetId?: never;
+  crop?: never;
+};
+export type FloatingElement = ImageLayer | ShapeLayer;
+export type LayerPatch = Partial<Omit<LayerGeometry, "id"> & { crop: Crop }>;
+export type AssetMeta = Media & {
+  category: string;
+  path: string;
+  pack: string;
+  createdAt: number;
+  visible: boolean;
+};
+export type ImportMode = "append" | "replace";
+export type AssetCatalog = { version: 1; assets: AssetMeta[] };
+export const defaultCrop: Crop = { x: 50, y: 50, zoom: 1, fit: "cover" };
+export const legacyCrop: Crop = { ...defaultCrop, fit: "fill" };
 export type SlideStyle = {
   titleSize: number;
   bodySize: number;
@@ -54,11 +106,12 @@ export interface Media {
   id: string;
   name: string;
   type: string;
+  source?: "asset";
   width: number;
   height: number;
 }
 export interface Draft {
-  version: 1;
+  version: 2;
   id: string;
   name: string;
   updatedAt: number;
@@ -104,7 +157,7 @@ export const blankSlide = (layout: Layout = "text-only"): Slide => ({
   floating: [],
 });
 export const newDraft = (name = "제목 없는 초안"): Draft => ({
-  version: 1,
+  version: 2,
   id: uid(),
   name,
   updatedAt: Date.now(),
@@ -112,3 +165,21 @@ export const newDraft = (name = "제목 없는 초안"): Draft => ({
   slides: [blankSlide("cover")],
   media: [],
 });
+
+// V1 image references and original fill behavior are preserved.
+export function migrateDraft(
+  raw: Omit<Draft, "version"> & { version: 1 | 2 },
+): Draft {
+  return {
+    ...raw,
+    version: 2,
+    slides: raw.slides.map((s) => ({
+      ...s,
+      floating: s.floating.map((l) =>
+        l.kind === "shape"
+          ? l
+          : { ...l, kind: "image", crop: l.crop ?? { ...legacyCrop } },
+      ),
+    })),
+  };
+}
