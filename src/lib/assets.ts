@@ -313,29 +313,29 @@ export async function prepareBundledAssets(
     path: string;
     file: string;
   }[];
-  const missing = entries.filter((e) => !existingIds.has(e.id)),
-    payloads: AssetPayload[] = [];
-  let skipped = 0;
-  for (const entry of missing) {
-    progress?.(
-      "Penpot 에셋 " + (payloads.length + skipped + 1) + "/" + missing.length,
-    );
-    try {
-      if (!/^[\w.-]+\.svg$/.test(entry.file))
-        throw new Error("Invalid bundled asset");
-      const r = await fetch(new URL(entry.file, base));
-      if (!r.ok) throw new Error("Asset load failed");
-      payloads.push(
-        await prepareAsset(
-          { path: entry.path, blob: await r.blob() },
-          "Penpot · G01",
-          entry.id,
-        ),
-      );
-    } catch (e) {
-      console.warn("Bundled Penpot asset skipped", entry.path, e);
-      skipped++;
+  const missing = entries.filter(e => !existingIds.has(e.id));
+  const results: (AssetPayload | undefined)[] = new Array(missing.length);
+  let cursor = 0, finished = 0, skipped = 0;
+  // Bundled local SVGs are small. A bounded queue overlaps requests/decodes
+  // without spawning 39 simultaneous image decoders, especially on iPhone.
+  const workers = Math.min(missing.length, /iPhone|iPad|iPod/.test(navigator.userAgent) ? 2 : 4);
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (cursor < missing.length) {
+      const i = cursor++, entry = missing[i];
+      try {
+        if (!/^[\w.-]+\.svg$/.test(entry.file)) throw new Error("Invalid bundled asset");
+        const r = await fetch(new URL(entry.file, base));
+        if (!r.ok) throw new Error("Asset load failed");
+        results[i] = await prepareAsset({ path: entry.path, blob: await r.blob() }, "Penpot · G01", entry.id);
+      } catch (e) {
+        console.warn("Bundled Penpot asset skipped", entry.path, e);
+        skipped++;
+      } finally {
+        finished++;
+        if (finished % 4 === 0 || finished === missing.length)
+          progress?.("Penpot 에셋 " + finished + "/" + missing.length);
+      }
     }
-  }
-  return { payloads, skipped, total: entries.length };
+  }));
+  return { payloads: results.filter((a): a is AssetPayload => !!a), skipped, total: entries.length };
 }

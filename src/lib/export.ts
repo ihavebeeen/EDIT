@@ -4,14 +4,55 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { createElement } from "react";
 import SlideCanvas from "../components/SlideCanvas";
-import { imageDimensions } from "./imageDimensions";
+import { isImageLayer } from "../types/schema";
 import type { Draft, Slide } from "../types/schema";
+// Encoded PNG cache, not decoded canvases. Each entry is keyed by immutable
+// slide identity, output size, and every referenced image URL. The bounded
+// LRU avoids retaining unbounded original-resolution images or undo history.
+type CacheEntry = { slide: Slide; key: string; blob: Blob };
+const captures: CacheEntry[] = [];
+const maxCacheBytes = 24 * 1024 * 1024;
+let cachedBytes = 0;
+function captureKey(slide: Slide, height: number, scale: number, urls: Record<string, string>) {
+  const photo = slide.photo.assetId;
+  const ids = new Set<string>();
+  if (photo) ids.add(photo);
+  for (const layer of slide.floating) if (isImageLayer(layer)) ids.add(layer.assetId);
+  return JSON.stringify([height, scale, [...ids].map(id => [id, urls[id] ?? ""])]);
+}
+function lookup(slide: Slide, key: string): Blob | undefined {
+  const i = captures.findIndex(entry => entry.slide === slide && entry.key === key);
+  if (i < 0) return undefined;
+  const [entry] = captures.splice(i, 1);
+  captures.push(entry);
+  return entry.blob;
+}
+function remember(slide: Slide, key: string, blob: Blob) {
+  if (blob.size > maxCacheBytes) return;
+  captures.push({ slide, key, blob }); cachedBytes += blob.size;
+  while (captures.length > 64 || cachedBytes > maxCacheBytes) {
+    cachedBytes -= captures.shift()!.blob.size;
+  }
+}
+// SnapDOM emits PNG. Read the PNG signature and IHDR dimensions instead of
+// allocating a second full-size decoded raster just to inspect its size.
+async function pngSize(blob: Blob) {
+  const data = new Uint8Array(await blob.slice(0, 24).arrayBuffer());
+  if (data.length !== 24 || ![137,80,78,71,13,10,26,10].every((v, i) => data[i] === v) ||
+      data[12] !== 73 || data[13] !== 72 || data[14] !== 68 || data[15] !== 82)
+    throw new Error("PNG 파일 형식이 올바르지 않습니다.");
+  const view = new DataView(data.buffer);
+  return { width: view.getUint32(16), height: view.getUint32(20) };
+}
 export async function captureSlide(
   slide: Slide,
   height: number,
   urls: Record<string, string>,
   scale: 1 | 2,
 ): Promise<Blob> {
+  const key = captureKey(slide, height, scale, urls);
+  const hit = lookup(slide, key);
+  if (hit) { await document.fonts.ready; return hit; }
   const host = document.createElement("div");
   host.className = "export-host";
   document.body.appendChild(host);
@@ -32,9 +73,10 @@ export async function captureSlide(
       dpr: 1,
       embedFonts: true,
     });
-    const size = await imageDimensions(blob);
+    const size = await pngSize(blob);
     const ok = size.width === 1080 * scale && size.height === height * scale;
     if (!ok) throw new Error("PNG 출력 크기가 일치하지 않습니다.");
+    remember(slide, key, blob);
     return blob;
   } finally {
     root.unmount();

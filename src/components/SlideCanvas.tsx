@@ -1,4 +1,6 @@
 import {
+  memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -24,7 +26,7 @@ import { textCSS } from "../lib/textStyle";
 import { legacyCrop } from "../types/schema";
 import { Move, ImagePlus } from "lucide-react";
 
-type Handlers = {
+export type CanvasHandlers = {
   select: (s: Selection) => void;
   begin: () => void;
   end: () => void;
@@ -44,7 +46,7 @@ type Props = {
   interactive?: boolean;
   guides?: boolean;
   selection?: Selection;
-  handlers?: Handlers;
+  handlers?: CanvasHandlers;
 };
 type Guide = { axis: "x" | "y"; pos: number };
 type Bounds = { x: number; y: number; w: number; h: number };
@@ -137,7 +139,7 @@ function TextField({
   offset: Point;
   interactive: boolean;
   selected: boolean;
-  handlers?: Handlers;
+  handlers?: CanvasHandlers;
   onMove: (e: ReactPointerEvent, field: Field) => void;
   list?: boolean;
   typography?: Partial<TextStyle>;
@@ -250,7 +252,7 @@ function TextField({
   );
 }
 function FreeText({ layer, interactive, selected, handlers }: {
-  layer: TextLayer; interactive: boolean; selected: boolean; handlers?: Handlers;
+  layer: TextLayer; interactive: boolean; selected: boolean; handlers?: CanvasHandlers;
 }) {
   const [editing, setEditing] = useState(false);
   const editable = interactive && selected && !layer.locked && editing;
@@ -316,7 +318,15 @@ function FreeText({ layer, interactive, selected, handlers }: {
     onPaste={editable ? e => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); } : undefined}
   />;
 }
-export default function SlideCanvas({
+const MemoTextField = memo(TextField);
+const MemoFreeText = memo(FreeText, (a, b) => {
+  const x = a.layer, y = b.layer;
+  return a.interactive === b.interactive && a.selected === b.selected && a.handlers === b.handlers &&
+    x.id === y.id && x.text === y.text && x.marks === y.marks && x.textStyle === y.textStyle &&
+    x.width === y.width && x.height === y.height && x.autoFit === y.autoFit &&
+    x.opacity === y.opacity && x.locked === y.locked;
+});
+function SlideCanvas({
   slide,
   height,
   urls,
@@ -327,7 +337,12 @@ export default function SlideCanvas({
   handlers,
 }: Props) {
   const root = useRef<HTMLDivElement>(null);
-  const [snapGuides, setSnapGuides] = useState<Guide[]>([]);
+  const [snapGuides, updateSnapGuides] = useState<Guide[]>([]);
+  const setSnapGuides = useCallback((next: Guide[]) => {
+    updateSnapGuides(prev => prev.length === next.length && prev.every((g, i) => g.axis === next[i].axis && g.pos === next[i].pos) ? prev : next);
+  }, []);
+  const cancelDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelDrag.current?.(), [slide.id]);
   const { style, layout } = slide;
   const isSelected = (kind: "field" | "layer", id: string) =>
     interactive && selection?.kind === kind && selection.id === id;
@@ -408,25 +423,45 @@ export default function SlideCanvas({
     e.preventDefault();
     e.stopPropagation();
     (document.activeElement as HTMLElement)?.blur();
+    cancelDrag.current?.();
     handlers.begin();
     const sx = e.clientX,
       sy = e.clientY;
     const pointerId = e.pointerId;
-    const target = e.currentTarget;
+    const target = e.pointerType === "mouse" && e.target instanceof Element ? e.target : e.currentTarget;
+    // Mouse double-click must reach the editable child, not the wrapper.
+    // Preserve the wrapper capture for touch gestures.
     try { target.setPointerCapture(pointerId); } catch { /* window events remain the fallback */ }
-    const onMove = (ev: PointerEvent) => {
-      if (ev.pointerId === pointerId) move((ev.clientX - sx) / scale, (ev.clientY - sy) / scale, ev);
+    let pending: PointerEvent | null = null, frame = 0;
+    const flush = () => {
+      frame = 0;
+      const ev = pending;
+      pending = null;
+      if (ev) move((ev.clientX - sx) / scale, (ev.clientY - sy) / scale, ev);
     };
-    const end = (ev: PointerEvent) => {
+    const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
+      pending = ev;
+      if (!frame) frame = requestAnimationFrame(flush);
+    };
+    const cleanup = (commit: boolean) => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      // Commit the last pointermove synchronously even if pointerup precedes rAF.
+      if (commit) flush();
+      else pending = null;
       try { if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId); } catch {}
-
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
-      setSnapGuides([]);
+      cancelDrag.current = null;
+      if (commit) setSnapGuides([]);
       handlers.end();
     };
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) cleanup(true);
+    };
+    cancelDrag.current = () => cleanup(false);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
@@ -542,8 +577,11 @@ export default function SlideCanvas({
       ),
     );
   }
+  const moveFieldRef = useRef(moveField);
+  useLayoutEffect(() => { moveFieldRef.current = moveField; });
+  const moveFieldStable = useCallback((e: ReactPointerEvent, id: Field) => moveFieldRef.current(e, id), []);
   const field = (id: Field) => (
-    <TextField
+    <MemoTextField
       key={id + "-" + slide.id}
       field={id}
       text={slide.content[id]}
@@ -551,7 +589,7 @@ export default function SlideCanvas({
       interactive={interactive}
       selected={isSelected("field", id)}
       handlers={handlers}
-      onMove={moveField}
+      onMove={moveFieldStable}
       list={layout === "list" && id === "body"}
       typography={slide.fieldStyles?.[id]}
       marks={slide.fieldMarks?.[id]}
@@ -673,7 +711,7 @@ export default function SlideCanvas({
           onPointerDown={interactive ? (e) => moveLayer(e, l) : undefined}
         >
           {l.kind === "text" ? (
-            <FreeText layer={l} interactive={interactive} selected={isSelected("layer", l.id)} handlers={handlers} />
+            <MemoFreeText layer={l} interactive={interactive} selected={isSelected("layer", l.id)} handlers={handlers} />
           ) : l.kind === "shape" ? (
             <ShapeGraphic
               width={l.width}
@@ -754,3 +792,5 @@ export default function SlideCanvas({
     </div>
   );
 }
+
+export default memo(SlideCanvas);

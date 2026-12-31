@@ -29,3 +29,19 @@ python tests/editing_v12.py
 ```
 
 Checks independent flow styles, free text and direct canvas editing, pointer/numeric resizing, persistent aspect lock, rotated alignment, lock/hide, clone/copy/paste, basic shapes, flip, actual PNG pixels and persisted state.
+
+
+## v2.0 A/B performance regression
+
+Run against two **production builds**: baseline v1.5 (`b06bcdb1f543b82121b4ab7439d5780075678bc2`) and candidate v2.0. In separate checkouts, install dependencies with `npm ci`, run `npm run build`, then serve the two `dist` folders on separate local ports:
+
+```sh
+python -m http.server 4173 --bind 127.0.0.1 --directory path/to/v1.5/dist
+python -m http.server 4174 --bind 127.0.0.1 --directory path/to/v2.0/dist
+# in a third terminal:
+python -m playwright install chromium webkit
+TEST_ENGINE=chromium PERF_OUTPUT=.test/chromium.json python tests/performance.py
+TEST_ENGINE=webkit PERF_OUTPUT=.test/webkit.json python tests/performance.py
+```
+
+Set `BASELINE_URL` / `CANDIDATE_URL` if needed. Run sequentially without concurrent browser workloads. The test uses fresh browser profiles, a generated 30-slide/150-layer draft, a 36-frame drag workload, 6-slide PNG ZIP export, cache invalidation after edit, and decoded PNG pixel hashes. Actual output must remain correct. `performance-v2-results.json` contains the raw measurements from Chromium and Linux WPE WebKit using an iPhone 13 viewport/touch emulation; it is not a physical iPhone Safari benchmark. Timing and browser resource counts vary by machine.

@@ -40,13 +40,16 @@ export const shapeDefaults = (kind: ShapeKind): ShapeProps => ({
 });
 const limit = (n: number, min: number, max: number) =>
   Math.max(min, Math.min(max, Number.isFinite(n) ? n : min));
-export const normalizeShapeProps = (p: ShapeProps): ShapeProps => ({
-  ...p,
-  fontSize: Math.round(limit(p.fontSize, 12, 140)),
-  strokeWidth: Math.round(limit(p.strokeWidth, 0, 40)),
-  radius: Math.round(limit(p.radius, 0, 200)),
-  tailLength: Math.round(limit(p.tailLength, 8, 180)),
-});
+export const normalizeShapeProps = (p: ShapeProps): ShapeProps => {
+  const fontSize = Math.round(limit(p.fontSize, 12, 140)),
+    strokeWidth = Math.round(limit(p.strokeWidth, 0, 40)),
+    radius = Math.round(limit(p.radius, 0, 200)),
+    tailLength = Math.round(limit(p.tailLength, 8, 180));
+  // Preserve immutable style identity on position/rotation updates.
+  return fontSize === p.fontSize && strokeWidth === p.strokeWidth &&
+    radius === p.radius && tailLength === p.tailLength
+    ? p : { ...p, fontSize, strokeWidth, radius, tailLength };
+};
 export function shapeBounds(width: number, height: number, p: ShapeProps) {
   const pad = Math.max(3, p.strokeWidth / 2 + 2),
     tail = isBubble(p.kind) ? p.tailLength : 0;
@@ -104,7 +107,10 @@ export function wrapShapeText(
   }
   return result;
 }
+const shapeLayoutCache = new WeakMap<ShapeProps, { width: number; height: number; value: { b: ReturnType<typeof shapeBounds>; lines: string[]; lineHeight: number; inset: number } }>();
 export function shapeTextLayout(width: number, height: number, p: ShapeProps) {
+  const cached = shapeLayoutCache.get(p);
+  if (cached?.width === width && cached.height === height) return cached.value;
   const b = shapeBounds(width, height, p),
     inset =
       p.kind === "shout"
@@ -118,7 +124,9 @@ export function shapeTextLayout(width: number, height: number, p: ShapeProps) {
       p.fontSize,
     ),
     lineHeight = p.fontSize * 1.25;
-  return { b, lines, lineHeight, inset };
+  const value = { b, lines, lineHeight, inset };
+  shapeLayoutCache.set(p, { width, height, value });
+  return value;
 }
 export function fitShape(layer: ShapeLayer): ShapeLayer {
   const p = normalizeShapeProps(layer.shape);

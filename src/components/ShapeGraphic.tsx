@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { ShapeProps } from "../types/schema";
 import {
   isArrow,
@@ -88,7 +89,7 @@ function bubblePath(x: number, y: number, w: number, h: number, p: ShapeProps) {
       : "";
   return `M ${x + r} ${y} ${top} H ${right - r} Q ${right} ${y} ${right} ${y + r} ${rt} V ${bottom - r} Q ${right} ${bottom} ${right - r} ${bottom} ${bot} H ${x + r} Q ${x} ${bottom} ${x} ${bottom - r} ${lt} V ${y + r} Q ${x} ${y} ${x + r} ${y} Z`;
 }
-export default function ShapeGraphic({
+function ShapeGraphic({
   width,
   height,
   props: p,
@@ -307,3 +308,5 @@ export default function ShapeGraphic({
     </svg>
   );
 }
+
+export default memo(ShapeGraphic);

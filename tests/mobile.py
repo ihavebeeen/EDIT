@@ -79,6 +79,9 @@ def run(browser, device, tmp, engine):
             client.send("Input.dispatchTouchEvent",{"type":"touchMove","touchPoints":[{"x":x+k*5,"y":y+k*3}]})
         client.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
         assert layer.evaluate("e=>parseFloat(e.style.left)")>before
+        # CDP emits the gesture and the next tap faster than a person can move
+        # from canvas to toolbar. Let Chromium finish touch/gesture dispatch.
+        page.wait_for_timeout(350)
     page.get_by_role("button",name="내보내기",exact=False).first.tap()
     button("01.png 다운로드").tap()
     ready=page.get_by_role("dialog",name="파일 준비 완료")

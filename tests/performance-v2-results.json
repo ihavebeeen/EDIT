@@ -1,0 +1,214 @@
+{
+  "baseline_commit": "b06bcdb1f543b82121b4ab7439d5780075678bc2",
+  "environment": "Headless Linux Chromium desktop; Playwright WPE WebKit with iPhone 13 viewport/touch emulation, NOT physical iOS Safari hardware. Sequential A/B in clean browser contexts.",
+  "chromium": {
+    "v1.5": {
+      "open_ms": 1164.56,
+      "mounted_canvases": 31,
+      "editor_dom_nodes": 2592,
+      "zip_cold_ms": 2446.58,
+      "zip_repeat_ms": 1589.05,
+      "zip_after_edit_ms": 1491.59,
+      "png_hashes": [
+        "06e569a3c4b82d45c4900c070095bbda2a883f01c8c2536972189085a0c6f5e8",
+        "21947cdacc2b9d2f06567d30b4bd76d9bc9d9ed1db62aa646c2dd7239c2f5f0d",
+        "cb4213b7d2746f0cc20b0e6472fb460c67418ea7acb6f8b585bef52fcd6cf470",
+        "6f9068d0ca74758264583ccaaa97df6512dd185ea9713ec934dd8cb14b57e7f9",
+        "433d4d91c098219da50ca957170a873bc3737a370396b6dc42927f959a425785",
+        "d9c4329e59dc0124bd8733352991ab2a7e36b94b0e730579385012507b2484a4"
+      ],
+      "drag_samples": [
+        {
+          "dispatch_ms": 172.3000000026077,
+          "frame_p95_ms": 47.59999999962747,
+          "elapsed_ms": 1062.699999999255,
+          "slow_frames": 23,
+          "normalized_delta": 70,
+          "task_ms": 1107.159
+        },
+        {
+          "dispatch_ms": 142.49999999441206,
+          "frame_p95_ms": 46.19999999925494,
+          "elapsed_ms": 929,
+          "slow_frames": 12,
+          "normalized_delta": -70,
+          "task_ms": 936.5860000000001
+        },
+        {
+          "dispatch_ms": 128.09999999403954,
+          "frame_p95_ms": 29.90000000037253,
+          "elapsed_ms": 861.6999999992549,
+          "slow_frames": 13,
+          "normalized_delta": 70,
+          "task_ms": 874.9439999999997
+        }
+      ],
+      "dispatch_ms": 142.5,
+      "frame_p95_ms": 46.2,
+      "elapsed_ms": 929,
+      "slow_frames": 13,
+      "task_ms": 936.59
+    },
+    "v2.0": {
+      "open_ms": 646.6,
+      "mounted_canvases": 9,
+      "editor_dom_nodes": 1730,
+      "zip_cold_ms": 2113.49,
+      "zip_repeat_ms": 175.2,
+      "zip_after_edit_ms": 352.23,
+      "png_hashes": [
+        "06e569a3c4b82d45c4900c070095bbda2a883f01c8c2536972189085a0c6f5e8",
+        "21947cdacc2b9d2f06567d30b4bd76d9bc9d9ed1db62aa646c2dd7239c2f5f0d",
+        "cb4213b7d2746f0cc20b0e6472fb460c67418ea7acb6f8b585bef52fcd6cf470",
+        "6f9068d0ca74758264583ccaaa97df6512dd185ea9713ec934dd8cb14b57e7f9",
+        "433d4d91c098219da50ca957170a873bc3737a370396b6dc42927f959a425785",
+        "d9c4329e59dc0124bd8733352991ab2a7e36b94b0e730579385012507b2484a4"
+      ],
+      "drag_samples": [
+        {
+          "dispatch_ms": 6.299999998882413,
+          "frame_p95_ms": 38.59999999962747,
+          "elapsed_ms": 747.0999999996275,
+          "slow_frames": 9,
+          "normalized_delta": 70,
+          "task_ms": 783.759
+        },
+        {
+          "dispatch_ms": 5.0000000055879354,
+          "frame_p95_ms": 21.200000001117587,
+          "elapsed_ms": 602,
+          "slow_frames": 0,
+          "normalized_delta": -70,
+          "task_ms": 555.4859999999999
+        },
+        {
+          "dispatch_ms": 5.299999995157123,
+          "frame_p95_ms": 29.90000000037253,
+          "elapsed_ms": 649.4000000003725,
+          "slow_frames": 2,
+          "normalized_delta": 70,
+          "task_ms": 629.7169999999999
+        }
+      ],
+      "dispatch_ms": 5.3,
+      "frame_p95_ms": 29.9,
+      "elapsed_ms": 649.4,
+      "slow_frames": 2,
+      "task_ms": 629.72
+    },
+    "pixel_equal": true,
+    "conditions": {
+      "engine": "chromium",
+      "slides": 30,
+      "layers_per_slide": 5,
+      "drag_frames": 36,
+      "events_per_frame": 6,
+      "drag_trials": 3,
+      "viewport": {
+        "width": 1440,
+        "height": 960
+      }
+    }
+  },
+  "webkit": {
+    "v1.5": {
+      "open_ms": 5369.36,
+      "mounted_canvases": 31,
+      "editor_dom_nodes": 2592,
+      "zip_cold_ms": 18902.74,
+      "zip_repeat_ms": 13308.58,
+      "zip_after_edit_ms": 11307.56,
+      "png_hashes": [
+        "6596d6c8fbde6abff4ffcabb6bcd7ca7e46331158fe38dc428d7da437e8b38d0",
+        "837bae006d6a77aa8dde1aed96f765cdfa1769f7228ae8c530802e52b7a6f5e8",
+        "d8f22afb8bce54204eb592995ff2f47ea85688042c4376e0e9594af35466ee68",
+        "69b5fef30620b7a882dda6a8ddee455119a86c1301a68ab9086a746e48d4e9d8",
+        "b86aea1a30dbaf64d18ceaf34469de8f51f2b95535f52071a16ce102dae98e25",
+        "4e16652df01f3e2cf6e7ef38049ce27948d595be898bef0778dffe477f209d17"
+      ],
+      "drag_samples": [
+        {
+          "dispatch_ms": 200,
+          "frame_p95_ms": 138,
+          "elapsed_ms": 2493,
+          "slow_frames": 36,
+          "normalized_delta": 70
+        },
+        {
+          "dispatch_ms": 152,
+          "frame_p95_ms": 75,
+          "elapsed_ms": 1708,
+          "slow_frames": 34,
+          "normalized_delta": -70
+        },
+        {
+          "dispatch_ms": 131,
+          "frame_p95_ms": 87,
+          "elapsed_ms": 1592,
+          "slow_frames": 34,
+          "normalized_delta": 70
+        }
+      ],
+      "dispatch_ms": 152,
+      "frame_p95_ms": 87,
+      "elapsed_ms": 1708,
+      "slow_frames": 34
+    },
+    "v2.0": {
+      "open_ms": 4319.92,
+      "mounted_canvases": 2,
+      "editor_dom_nodes": 1456,
+      "zip_cold_ms": 17166.48,
+      "zip_repeat_ms": 404.45,
+      "zip_after_edit_ms": 3052.35,
+      "png_hashes": [
+        "6596d6c8fbde6abff4ffcabb6bcd7ca7e46331158fe38dc428d7da437e8b38d0",
+        "837bae006d6a77aa8dde1aed96f765cdfa1769f7228ae8c530802e52b7a6f5e8",
+        "d8f22afb8bce54204eb592995ff2f47ea85688042c4376e0e9594af35466ee68",
+        "69b5fef30620b7a882dda6a8ddee455119a86c1301a68ab9086a746e48d4e9d8",
+        "b86aea1a30dbaf64d18ceaf34469de8f51f2b95535f52071a16ce102dae98e25",
+        "4e16652df01f3e2cf6e7ef38049ce27948d595be898bef0778dffe477f209d17"
+      ],
+      "drag_samples": [
+        {
+          "dispatch_ms": 4,
+          "frame_p95_ms": 130,
+          "elapsed_ms": 1517,
+          "slow_frames": 31,
+          "normalized_delta": 70
+        },
+        {
+          "dispatch_ms": 4,
+          "frame_p95_ms": 56,
+          "elapsed_ms": 1220,
+          "slow_frames": 34,
+          "normalized_delta": -70
+        },
+        {
+          "dispatch_ms": 6,
+          "frame_p95_ms": 49,
+          "elapsed_ms": 1257,
+          "slow_frames": 34,
+          "normalized_delta": 70
+        }
+      ],
+      "dispatch_ms": 4,
+      "frame_p95_ms": 56,
+      "elapsed_ms": 1257,
+      "slow_frames": 34
+    },
+    "pixel_equal": true,
+    "conditions": {
+      "engine": "webkit",
+      "slides": 30,
+      "layers_per_slide": 5,
+      "drag_frames": 36,
+      "events_per_frame": 6,
+      "drag_trials": 3,
+      "viewport": {
+        "width": 390,
+        "height": 664
+      }
+    }
+  }
+}

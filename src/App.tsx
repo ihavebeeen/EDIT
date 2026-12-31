@@ -1,5 +1,6 @@
 import {
   useState,
+  useMemo,
   useEffect,
   useRef,
   useCallback,
@@ -66,7 +67,10 @@ import AiCommandPanel, { type PreviewInfo } from "./components/AiCommandPanel";
 import * as db from "./lib/db";
 import { sampleDraft, parseScript } from "./lib/sample";
 const fileName = (i: number) => String(i + 1).padStart(2, "0") + ".png";
-import SlideCanvas from "./components/SlideCanvas";
+import SlideCanvas, { type CanvasHandlers } from "./components/SlideCanvas";
+import SlideThumb from "./components/SlideThumb";
+import PhotoThumbnail from "./components/PhotoThumbnail";
+import { sameJson } from "./lib/jsonEqual";
 import AssetLibrary, { ShapeLibrary } from "./components/AssetLibrary";
 import TextInspector from "./components/TextInspector";
 import RichTextInspector from "./components/RichTextInspector";
@@ -170,29 +174,6 @@ function Modal({
     </div>
   );
 }
-function Thumb({
-  slide,
-  height,
-  urls,
-}: {
-  slide: Slide;
-  height: number;
-  urls: Record<string, string>;
-}) {
-  const scale = 76 / 1080;
-  return (
-    <div className="thumb-frame" style={{ width: 76, height: height * scale }}>
-      <div
-        style={{
-          transform: "scale(" + scale + ")",
-          transformOrigin: "top left",
-        }}
-      >
-        <SlideCanvas slide={slide} height={height} urls={urls} />
-      </div>
-    </div>
-  );
-}
 export default function App() {
   const [draft, setDraft] = useState<Draft | null>(null),
     draftRef = useRef<Draft | null>(null);
@@ -276,27 +257,27 @@ export default function App() {
   const index =
     draft && slide ? draft.slides.findIndex((s) => s.id === slide.id) : 0;
   const layers = slide?.floating ?? [];
-  const photos = draft?.media.filter((m) => m.source !== "asset") ?? [];
-  function install(d: Draft) {
+  const photos = useMemo(() => draft?.media.filter((m) => m.source !== "asset") ?? [], [draft?.media]);
+  const install = useCallback((d: Draft) => {
     revisionRef.current=uid();
     draftRef.current = d;
     setDraft(d);
-  }
-  function updateHist() {
+  }, []);
+  const updateHist = useCallback(() => {
     setHistory({ undo: undo.current.length, redo: redo.current.length });
-  }
-  const begin = () => {
+  }, []);
+  const begin = useCallback(() => {
     if (!transaction.current && draftRef.current)
       transaction.current = { base: draftRef.current, recorded: false };
-  };
-  const end = () => {
+  }, []);
+  const end = useCallback(() => {
     transaction.current = null;
-  };
-  function mutate(fn: Change) {
+  }, []);
+  const mutate = useCallback((fn: Change) => {
     const old = draftRef.current;
     if (!old) return;
     const result = fn(old);
-    if (result === old || JSON.stringify(result) === JSON.stringify(old))
+    if (sameJson(result, old))
       return;
     const group = transaction.current;
     if (!group || !group.recorded) {
@@ -307,7 +288,7 @@ export default function App() {
     }
     install(cmd.stamp(result));
     setStatus("dirty");
-  }
+  }, [install, updateHist]);
   function historyMove(back: boolean) {
     end();
     const from = back ? undo : redo,
@@ -479,16 +460,36 @@ export default function App() {
     setSelection(null);
     setRichSelection(null);
   }
-  function selectElement(s: Selection) {
+  const selectElement = useCallback((s: Selection) => {
     setRichSelection(previous => previous && s && s.kind !== "photo" && s.kind === previous.kind && s.id === previous.id ? previous : null);
     setSelection(s);
     if (s?.kind === "layer") setRightTab("layers");
     if (s?.kind === "photo" || s?.kind === "field") setRightTab("design");
-  }
-  function rememberTextRange(target: { kind: "field" | "layer"; id: string }, range: TextRange) {
-    if (!draft || !slide) return;
-    setRichSelection({draftId: draft.id, slideId: slide.id, ...target, range});
-  }
+  }, []);
+  const draftId = draft?.id, activeSlideId = slide?.id;
+  const rememberTextRange = useCallback((target: { kind: "field" | "layer"; id: string }, range: TextRange) => {
+    if (!draftId || !activeSlideId) return;
+    setRichSelection(prev => prev?.draftId === draftId && prev.slideId === activeSlideId &&
+      prev.kind === target.kind && prev.id === target.id && sameJson(prev.range, range)
+      ? prev : { draftId, slideId: activeSlideId, ...target, range });
+  }, [draftId, activeSlideId]);
+  const canvasHandlers = useMemo<CanvasHandlers | undefined>(() => {
+    if (!activeSlideId || !draftId) return undefined;
+    // An in-flight gesture must never write into another draft after switching.
+    const edit = (fn: Change) => {
+      if (draftRef.current?.id === draftId) mutate(fn);
+    };
+    return {
+      select: selectElement, begin, end,
+      field: (field, text) => edit(d => cmd.updateSlideContent(d, activeSlideId, { [field]: text })),
+      offset: (field, point) => edit(d => cmd.setElementOffset(d, activeSlideId, field, point)),
+      layer: (id, patch) => edit(d => cmd.updateFloatingElement(d, activeSlideId, id, patch)),
+      textRange: rememberTextRange,
+      fitResult: (id, size, overflow) => setFitResult(prev => prev?.id === id && prev.size === size && prev.overflow === overflow ? prev : {id, size, overflow}),
+      textLayer: (id, text) => edit(d => cmd.updateTextLayer(d, activeSlideId, id, text)),
+      photo: (x, y) => edit(d => cmd.updatePhoto(d, activeSlideId, { x, y })),
+    };
+  }, [draftId, activeSlideId, mutate, selectElement, begin, end, rememberTextRange]);
   function currentTextRange(kind: "field" | "layer", id: string) {
     return richSelection?.draftId === draft?.id && richSelection?.slideId === slide?.id &&
       richSelection?.kind === kind && richSelection.id === id ? richSelection.range : null;
@@ -1108,7 +1109,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v1.5</small>
+            <small>개인 캐러셀 작업실 · v2.0</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1238,7 +1239,7 @@ export default function App() {
                       <GripVertical size={14} />
                       <span>{String(i + 1).padStart(2, "0")}</span>
                     </div>
-                    <Thumb slide={s} height={draft.height} urls={urls} />
+                    <SlideThumb slide={s} height={draft.height} urls={urls} selected={s.id === slide.id} />
                     <div className="slide-info">
                       <strong>{layoutNames[s.layout]}</strong>
                       <span>
@@ -1367,7 +1368,7 @@ export default function App() {
                             title="사진 슬롯에 적용"
                             onClick={() => applyMedia(m)}
                           >
-                            <img src={urls[m.id]} alt={m.name} />
+                            <PhotoThumbnail src={urls[m.id]} name={m.name} width={m.width} height={m.height} />
                           </button>
                           <div className="media-caption">
                             <span title={m.name}>{m.name}</span>
@@ -1496,24 +1497,7 @@ export default function App() {
                   interactive
                   guides={guides}
                   selection={selection}
-                  handlers={{
-                    select: selectElement,
-                    begin,
-                    end,
-                    field: (field, text) =>
-                      mutate((d) =>
-                        cmd.updateSlideContent(d, slide.id, { [field]: text }),
-                      ),
-                    offset: (field, p) =>
-                      mutate((d) =>
-                        cmd.setElementOffset(d, slide.id, field, p),
-                      ),
-                    layer: (id, p) => layerChange(id, p),
-                    textRange: rememberTextRange,
-                    fitResult: (id, size, overflow) => setFitResult(prev => prev?.id === id && prev.size === size && prev.overflow === overflow ? prev : {id,size,overflow}),
-                    textLayer: (id, text) => mutate(d => cmd.updateTextLayer(d, slide.id, id, text)),
-                    photo: (x, y) => photoChange({ x, y }),
-                  }}
+                  handlers={canvasHandlers}
                 />
               </div>
             </div>
