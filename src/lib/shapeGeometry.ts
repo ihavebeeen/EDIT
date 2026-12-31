@@ -8,7 +8,12 @@ export const shapeNames: Record<ShapeKind, string> = {
   badge: "배지",
   "highlight-box": "강조 박스",
   underline: "형광펜 밑줄",
+  rectangle: "사각형",
+  circle: "원 / 타원",
+  triangle: "삼각형",
+  line: "구분선",
 };
+export const isBasicShape = (k: ShapeKind) => ["rectangle", "circle", "triangle", "line"].includes(k);
 export const isBubble = (k: ShapeKind) =>
   ["speech", "shout", "thought"].includes(k);
 export const isArrow = (k: ShapeKind) => k === "arrow" || k === "curve-arrow";
@@ -28,8 +33,8 @@ export const shapeDefaults = (kind: ShapeKind): ShapeProps => ({
     kind === "underline" ? "#d6ff73" : isArrow(kind) ? "#ccef72" : "#ffffff",
   textColor: "#182821",
   stroke: "#182821",
-  strokeWidth: kind === "underline" ? 0 : isArrow(kind) ? 12 : 5,
-  radius: kind === "badge" ? 60 : 28,
+  strokeWidth: kind === "underline" ? 0 : isArrow(kind) || kind === "line" ? 12 : 5,
+  radius: kind === "rectangle" ? 0 : kind === "badge" ? 60 : 28,
   tailDirection: isArrow(kind) ? "right" : "bottom",
   tailLength: isBubble(kind) ? 52 : 36,
 });
@@ -116,8 +121,10 @@ export function shapeTextLayout(width: number, height: number, p: ShapeProps) {
   return { b, lines, lineHeight, inset };
 }
 export function fitShape(layer: ShapeLayer): ShapeLayer {
-  const p = normalizeShapeProps(layer.shape),
-    horizontal =
+  const p = normalizeShapeProps(layer.shape);
+  if (isBasicShape(p.kind) && !p.text)
+    return { ...layer, shape: p, width: Math.max(20, p.strokeWidth + 6, layer.width), height: Math.max(20, p.strokeWidth + 6, layer.height) };
+  const horizontal =
       isBubble(p.kind) && ["left", "right"].includes(p.tailDirection),
     vertical = isBubble(p.kind) && ["top", "bottom"].includes(p.tailDirection);
   const width = Math.max(

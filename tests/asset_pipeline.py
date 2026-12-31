@@ -73,7 +73,7 @@ with sync_playwright() as p:
  assert 'scale(2)' in page.locator('.interactive .floating-layer img').last.get_attribute('style')
  # shape
  page.get_by_role('button',name='도형',exact=True).click()
- expect(page.locator('.shape-preset')).to_have_count(8)
+ expect(page.locator('.shape-preset')).to_have_count(12)
  page.get_by_role('button',name='일반 말풍선',exact=False).last.click()
  shape=page.locator('.interactive .floating-layer .shape-graphic')
  expect(shape).to_have_count(1)

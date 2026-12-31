@@ -70,7 +70,7 @@ export default function ShapeInspector({
         begin={begin}
         end={end}
       />
-      {["speech", "badge", "highlight-box"].includes(p.kind) && (
+      {["speech", "badge", "highlight-box", "rectangle"].includes(p.kind) && (
         <Range
           label="모서리 곡률"
           value={p.radius}

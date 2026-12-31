@@ -268,7 +268,13 @@ export default function ShapeGraphic({
         })}
       </g>
     );
-  } else
+  } else if (p.kind === "circle")
+    graphic = <ellipse cx={cx} cy={cy} rx={w / 2} ry={h / 2} {...paint} />;
+  else if (p.kind === "triangle")
+    graphic = <polygon points={`${cx},${y} ${x + w},${y + h} ${x},${y + h}`} {...paint} />;
+  else if (p.kind === "line")
+    graphic = <line x1={x} y1={cy} x2={x + w} y2={cy} stroke={p.strokeWidth ? p.stroke : p.fill} strokeWidth={Math.max(1, p.strokeWidth)} strokeLinecap="round" />;
+  else
     graphic = (
       <rect
         x={x}

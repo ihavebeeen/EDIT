@@ -1893,3 +1893,37 @@ textarea {
   background: #eef3e9;
   padding: 8px 12px;
 }
+
+/* v1.2: single-selection layer tools and independent type styles */
+.free-text-content {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+  outline: none;
+  font-family: var(--font);
+}
+.interactive .free-text-content { cursor: move; }
+.interactive .free-text-content.editing { cursor: text; user-select: text; }
+.interactive .floating-layer.layer-locked { pointer-events: none; }
+.layer-row-wrap { display: flex; align-items: center; gap: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-1); }
+.layer-row-wrap.current { border-color: var(--brand); background: var(--surface); }
+.layer-row-wrap.is-hidden .layer-row { opacity: .53; }
+.layer-row-wrap .layer-row { border: 0; background: transparent; min-width: 0; flex: 1; padding: var(--space-1); }
+.layer-row-wrap .layer-row img, .layer-row-wrap .layer-row .shape-mini { flex: 0 0 28px; width: 28px; height: 28px; }
+.layer-row-wrap .icon-button { flex: 0 0 26px; width: 26px; height: 28px; padding: 0; }
+.layer-tools { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin: var(--space-2) 0; }
+.layer-tools .button { min-width: 0; font-size: var(--text-xs); padding: var(--space-2) var(--space-1); gap: var(--space-1); }
+.layer-tools .button[aria-pressed="true"], .canvas-align-grid button[aria-pressed="true"] { background: var(--surface); border-color: var(--brand); color: var(--brand); }
+.canvas-align-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
+.canvas-align-grid button { padding: var(--space-2) var(--space-1); min-width: 0; font-size: var(--text-xs); }
+.layer-controls-disabled { border: 0; margin: 0; padding: 0; min-width: 0; }
+.layer-controls-disabled:disabled { opacity: .55; }
+.layer-control-note { color: var(--muted); font-size: var(--text-xs); line-height: 1.45; margin: 0 0 var(--space-2); }
+.layer-add-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.layer-add-row .button { font-size: var(--text-xs); padding: var(--space-2); }
+.text-format-buttons { margin-bottom: 0; }
+.photo-image-flip { position: absolute; inset: 0; pointer-events: none; }

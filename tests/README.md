@@ -20,4 +20,12 @@ python tests/asset_pipeline.py
 python tests/shapes.py
 ```
 
-The asset pipeline test seeds a genuine version-1 IndexedDB schema and original image Blob before opening v1.1. You can optionally set `V1_URL` to an actual previous production build served from the same origin as `TEST_URL` (different paths) to test migration from the original editor itself. The shape test checks all eight presets and exported PNG/ZIP plus the Penpot fixed SVG asset's rendered pixels.
+The asset pipeline test seeds a genuine version-1 IndexedDB schema and original image Blob before opening v1.1. You can optionally set `V1_URL` to an actual previous production build served from the same origin as `TEST_URL` (different paths) to test migration from the original editor itself. The shape test checks all twelve presets and exported PNG/ZIP plus the Penpot fixed SVG asset's rendered pixels.
+
+## v1.2 editing regression
+
+```sh
+python tests/editing_v12.py
+```
+
+Checks independent flow styles, free text and direct canvas editing, pointer/numeric resizing, persistent aspect lock, rotated alignment, lock/hide, clone/copy/paste, basic shapes, flip, actual PNG pixels and persisted state.

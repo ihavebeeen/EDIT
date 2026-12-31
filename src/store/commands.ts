@@ -20,6 +20,11 @@ import {
   type ImportMode,
   defaultCrop,
   legacyCrop,
+  baseTextStyle,
+  isImageLayer,
+  type TextStyle,
+  type TextLayer,
+  type AlignTarget,
 } from "../types/schema";
 import { fitShape, shapeDefaults } from "../lib/shapeGeometry";
 const rounded = (n: number) => Math.round(n);
@@ -84,6 +89,7 @@ export const resetSlideStyle = (d: Draft, id: string) =>
     ...s,
     style: { ...defaultStyle },
     offsets: blankSlide().offsets,
+    fieldStyles: {},
   }));
 export const setElementOffset = (
   d: Draft,
@@ -106,6 +112,7 @@ const normalize = (l: FloatingElement): FloatingElement => {
     opacity: Math.max(0, Math.min(1, l.opacity)),
   };
   if (geometry.kind === "shape") return fitShape(geometry);
+  if (geometry.kind === "text") return geometry;
   const crop = geometry.crop ?? legacyCrop;
   return {
     ...geometry,
@@ -133,22 +140,71 @@ export const updateFloatingElement = (
   layerId: string,
   patch: LayerPatch,
 ) => {
-  const { crop, ...geometryPatch } = patch;
+  const { crop, flipX, flipY, ...geometryPatch } = patch;
   return change(d, id, (s) => ({
     ...s,
-    floating: s.floating.map((l) =>
-      l.id === layerId
-        ? l.kind === "shape"
-          ? normalize({ ...l, ...geometryPatch })
-          : normalize({ ...l, ...geometryPatch, crop: crop ?? l.crop })
-        : l,
-    ),
+    floating: s.floating.map((l) => {
+      if (l.id !== layerId || l.locked || l.hidden) return l;
+      const next = { ...geometryPatch };
+      // Numeric input and pointer resizing use the same persistent ratio.
+      if (l.lockAspect && (next.width !== undefined || next.height !== undefined)) {
+        const ratio = l.width / l.height;
+        if (next.width !== undefined) {
+          next.width = Math.max(20, 20 * ratio, next.width);
+          next.height = next.width / ratio;
+        } else {
+          next.height = Math.max(20, 20 / ratio, next.height!);
+          next.width = next.height * ratio;
+        }
+      }
+      let updated = normalize(isImageLayer(l)
+        ? { ...l, ...next, crop: crop ?? l.crop, flipX: flipX ?? l.flipX, flipY: flipY ?? l.flipY }
+        : { ...l, ...next });
+      if (l.lockAspect && (next.width !== undefined || next.height !== undefined)) {
+        const ratio = l.width / l.height;
+        const w = Math.max(updated.width, updated.height * ratio);
+        updated = normalize({ ...updated, width: w, height: w / ratio });
+      }
+      return updated;
+    }),
   }));
+};
+export const setLayerFlags = (d: Draft, id: string, layerId: string, patch: Pick<LayerPatch, "locked" | "hidden" | "lockAspect">) =>
+  change(d, id, (s) => ({ ...s, floating: s.floating.map(l => l.id === layerId ? { ...l, ...patch } : l) }));
+export const addTextLayer = (d: Draft, id: string, layerId = uid()): Draft => {
+  const slide = d.slides.find(s => s.id === id);
+  if (!slide) return d;
+  const layer: TextLayer = { id: layerId, kind: "text", text: "텍스트 입력", textStyle: { ...baseTextStyle, color: slide.style.color },
+    width: 600, height: 150, x: 240, y: Math.round((d.height - 150) / 2), rotation: 0, opacity: 1 };
+  return addFloatingElement(d, id, layer);
+};
+export const updateTextLayer = (d: Draft, id: string, layerId: string, text?: string, patch?: Partial<TextStyle>): Draft =>
+  change(d, id, s => ({ ...s, floating: s.floating.map(l => l.kind === "text" && l.id === layerId && !l.locked && !l.hidden
+    ? { ...l, text: text ?? l.text, textStyle: { ...l.textStyle, ...patch } } : l) }));
+export const updateFieldStyle = (d: Draft, id: string, field: Field, patch: Partial<TextStyle> | null): Draft =>
+  change(d, id, s => ({ ...s, fieldStyles: { ...s.fieldStyles, [field]: patch === null ? undefined : { ...s.fieldStyles?.[field], ...patch } } }));
+export const pasteLayer = (d: Draft, id: string, layer: FloatingElement, newId: string, media?: Media): Draft =>
+  addFloatingElement(media ? addMedia(d, [media]) : d, id, { ...structuredClone(layer), id: newId, x: layer.x + 24, y: layer.y + 24, locked: false, hidden: false });
+export const duplicateLayer = (d: Draft, id: string, layerId: string, newId = uid()): Draft => {
+  const layer = d.slides.find(s => s.id === id)?.floating.find(l => l.id === layerId);
+  return layer ? pasteLayer(d, id, layer, newId) : d;
+};
+export const alignLayer = (d: Draft, id: string, layerId: string, target: AlignTarget): Draft => {
+  const l = d.slides.find(s => s.id === id)?.floating.find(l => l.id === layerId);
+  if (!l) return d;
+  const a = l.rotation * Math.PI / 180;
+  const w = Math.abs(l.width * Math.cos(a)) + Math.abs(l.height * Math.sin(a));
+  const h = Math.abs(l.width * Math.sin(a)) + Math.abs(l.height * Math.cos(a));
+  const dx = (w - l.width) / 2, dy = (h - l.height) / 2;
+  const patch: LayerPatch = target === "left" ? { x: dx } : target === "center-x" ? { x: (1080 - l.width) / 2 } :
+    target === "right" ? { x: 1080 - l.width - dx } : target === "top" ? { y: dy } :
+    target === "center-y" ? { y: (d.height - l.height) / 2 } : { y: d.height - l.height - dy };
+  return updateFloatingElement(d, id, layerId, patch);
 };
 export const removeFloatingElement = (d: Draft, id: string, layerId: string) =>
   change(d, id, (s) => ({
     ...s,
-    floating: s.floating.filter((l) => l.id !== layerId),
+    floating: s.floating.filter((l) => l.id !== layerId || l.locked),
   }));
 export const reorderFloatingElement = (
   d: Draft,
@@ -160,7 +216,7 @@ export const reorderFloatingElement = (
     const floating = [...s.floating],
       i = floating.findIndex((l) => l.id === layerId),
       j = i + direction;
-    if (i < 0 || j < 0 || j >= floating.length) return s;
+    if (i < 0 || j < 0 || j >= floating.length || floating[i].locked || floating[i].hidden) return s;
     [floating[i], floating[j]] = [floating[j], floating[i]];
     return { ...s, floating };
   });
@@ -228,9 +284,9 @@ export const addShape = (
   kind: ShapeKind,
   layerId = uid(),
 ): Draft => {
-  const width = kind === "badge" ? 300 : kind === "underline" ? 420 : 460;
+  const width = kind === "badge" ? 300 : kind === "underline" ? 420 : kind === "circle" ? 280 : kind === "triangle" ? 320 : 460;
   const height =
-    kind === "arrow" || kind === "curve-arrow"
+    kind === "line" ? 44 : kind === "circle" ? 280 : kind === "triangle" ? 280 : kind === "arrow" || kind === "curve-arrow"
       ? 160
       : kind === "underline"
         ? 120
@@ -241,6 +297,7 @@ export const addShape = (
     id: layerId,
     kind: "shape",
     shape: shapeDefaults(kind),
+    lockAspect: kind === "circle",
     width,
     height,
     x: Math.round((1080 - width) / 2),
@@ -259,7 +316,7 @@ export const updateShapeProps = (
   change(d, slideId, (s) => ({
     ...s,
     floating: s.floating.map((l) =>
-      l.id === layerId && l.kind === "shape"
+      l.id === layerId && l.kind === "shape" && !l.locked && !l.hidden
         ? normalize({ ...l, shape: { ...l.shape, ...patch } })
         : l,
     ),
@@ -268,7 +325,7 @@ export const removeShape = (d: Draft, slideId: string, layerId: string) =>
   change(d, slideId, (s) => ({
     ...s,
     floating: s.floating.filter(
-      (l) => !(l.id === layerId && l.kind === "shape"),
+      (l) => !(l.id === layerId && l.kind === "shape" && !l.locked),
     ),
   }));
 // Library is global. Replacing hides old entries, but retains originals for drafts/undo.

@@ -18,6 +18,8 @@ export type Photo = {
   x: number;
   y: number;
   zoom: number;
+  flipX?: boolean;
+  flipY?: boolean;
 };
 export type LayerGeometry = {
   id: string;
@@ -27,6 +29,9 @@ export type LayerGeometry = {
   height: number;
   rotation: number;
   opacity: number;
+  locked?: boolean;
+  hidden?: boolean;
+  lockAspect?: boolean;
 };
 export type Crop = {
   x: number;
@@ -43,6 +48,10 @@ export const shapeKinds = [
   "badge",
   "highlight-box",
   "underline",
+  "rectangle",
+  "circle",
+  "triangle",
+  "line",
 ] as const;
 export type ShapeKind = (typeof shapeKinds)[number];
 export type ShapeProps = {
@@ -61,6 +70,8 @@ export type ImageLayer = LayerGeometry & {
   kind?: "image";
   assetId: string;
   crop?: Crop;
+  flipX?: boolean;
+  flipY?: boolean;
 };
 export type ShapeLayer = LayerGeometry & {
   kind: "shape";
@@ -68,8 +79,34 @@ export type ShapeLayer = LayerGeometry & {
   assetId?: never;
   crop?: never;
 };
-export type FloatingElement = ImageLayer | ShapeLayer;
-export type LayerPatch = Partial<Omit<LayerGeometry, "id"> & { crop: Crop }>;
+export type TextStyle = {
+  fontSize: number;
+  fontWeight: number;
+  color: string;
+  align: "left" | "center" | "right";
+  letterSpacing: number;
+  lineHeight: number;
+  italic: boolean;
+  underline: boolean;
+};
+export type TextLayer = LayerGeometry & {
+  kind: "text";
+  text: string;
+  textStyle: TextStyle;
+  assetId?: never;
+  crop?: never;
+};
+export type FloatingElement = ImageLayer | ShapeLayer | TextLayer;
+export type LayerPatch = Partial<Omit<LayerGeometry, "id"> & {
+  crop: Crop; flipX: boolean; flipY: boolean;
+}>;
+export type AlignTarget = "left" | "center-x" | "right" | "top" | "center-y" | "bottom";
+export const isImageLayer = (l: FloatingElement): l is ImageLayer =>
+  l.kind !== "shape" && l.kind !== "text";
+export const baseTextStyle: TextStyle = {
+  fontSize: 56, fontWeight: 650, color: "#182821", align: "left",
+  letterSpacing: 0, lineHeight: 1.3, italic: false, underline: false,
+};
 export type AssetMeta = Media & {
   category: string;
   path: string;
@@ -99,6 +136,7 @@ export interface Slide {
   content: Record<Field, string>;
   style: SlideStyle;
   offsets: Record<Field, Point>;
+  fieldStyles?: Partial<Record<Field, Partial<TextStyle>>>;
   photo: Photo;
   floating: FloatingElement[];
 }
@@ -176,9 +214,9 @@ export function migrateDraft(
     slides: raw.slides.map((s) => ({
       ...s,
       floating: s.floating.map((l) =>
-        l.kind === "shape"
-          ? l
-          : { ...l, kind: "image", crop: l.crop ?? { ...legacyCrop } },
+        isImageLayer(l)
+          ? { ...l, kind: "image", crop: l.crop ?? { ...legacyCrop } }
+          : l,
       ),
     })),
   };

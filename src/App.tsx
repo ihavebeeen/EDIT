@@ -42,6 +42,7 @@ import {
   FileImage,
   Pencil,
   Shapes,
+  Type, Lock, Unlock, Eye, EyeOff, Clipboard, FlipHorizontal2, FlipVertical2, Link2, Unlink2,
 } from "lucide-react";
 import type {
   Draft,
@@ -55,14 +56,17 @@ import type {
   ShapeKind,
   SlideStyle,
   Field,
+  FloatingElement, AlignTarget,
 } from "./types/schema";
-import { blankSlide, newDraft, uid, legacyCrop } from "./types/schema";
+import { blankSlide, newDraft, uid, legacyCrop, isImageLayer } from "./types/schema";
 import * as cmd from "./store/commands";
 import * as db from "./lib/db";
 import { sampleDraft, parseScript } from "./lib/sample";
 const fileName = (i: number) => String(i + 1).padStart(2, "0") + ".png";
 import SlideCanvas from "./components/SlideCanvas";
 import AssetLibrary, { ShapeLibrary } from "./components/AssetLibrary";
+import TextInspector from "./components/TextInspector";
+import { resolvedFieldStyle, fieldNames } from "./lib/textStyle";
 import ShapeInspector from "./components/ShapeInspector";
 import { shapeNames } from "./lib/shapeGeometry";
 import {
@@ -81,6 +85,15 @@ import {
 } from "./components/Controls";
 
 type Change = (d: Draft) => Draft;
+type CopiedLayer = { layer: FloatingElement; media?: Media; token: string };
+const EDITABLE = "input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]";
+const isEditing = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || !!target.closest(EDITABLE));
+const layerLabel = (l: FloatingElement, draft: Draft) =>
+  l.kind === "text" ? "텍스트 · " + (l.text || "빈 텍스트") :
+  l.kind === "shape" ? shapeNames[l.shape.kind] + (l.shape.text ? " · " + l.shape.text : "") :
+  draft.media.find(m => m.id === l.assetId)?.name ?? "이미지";
+
 type SaveStatus = "loading" | "dirty" | "saving" | "saved" | "error";
 function IconButton({
   title,
@@ -200,6 +213,8 @@ export default function App() {
     [dragOver, setDragOver] = useState(false),
     [scale, setScale] = useState(0.4),
     [zoom, setZoom] = useState(100);
+  const [hasCopiedLayer, setHasCopiedLayer] = useState(false);
+  const copiedLayer = useRef<CopiedLayer | null>(null);
   const [history, setHistory] = useState({ undo: 0, redo: 0 }),
     undo = useRef<Draft[]>([]),
     redo = useRef<Draft[]>([]),
@@ -416,7 +431,7 @@ export default function App() {
   function selectElement(s: Selection) {
     setSelection(s);
     if (s?.kind === "layer") setRightTab("layers");
-    if (s?.kind === "photo") setRightTab("design");
+    if (s?.kind === "photo" || s?.kind === "field") setRightTab("design");
   }
   function createSlide() {
     if (!slide) return;
@@ -556,6 +571,12 @@ export default function App() {
       console.error(e);
     }
   }
+  function addFreeText() {
+    if (!slide) return;
+    const id = uid();
+    mutate(d => cmd.addTextLayer(d, slide.id, id));
+    selectElement({ kind: "layer", id });
+  }
   function addPresetShape(kind: ShapeKind) {
     if (!slide) return;
     const id = uid();
@@ -600,19 +621,6 @@ export default function App() {
       toast("파일을 읽지 못했습니다.");
     }
   }
-  useEffect(() => {
-    const paste = (e: ClipboardEvent) => {
-      if (modal || busy || !slide) return;
-      const files = clipboardImages(e.clipboardData);
-      if (!files.length) return;
-      e.preventDefault();
-      e.stopPropagation();
-      (document.activeElement as HTMLElement)?.blur();
-      void registerAssets(files, "append", true);
-    };
-    window.addEventListener("paste", paste, true);
-    return () => window.removeEventListener("paste", paste, true);
-  }, [draft, slide?.id, modal, busy]);
   async function addFiles(files: FileList | File[], asLayer = false) {
     const current = draftRef.current,
       slideId = slide?.id;
@@ -714,6 +722,67 @@ export default function App() {
     selection?.kind === "layer"
       ? layers.find((l) => l.id === selection.id)
       : undefined;
+  function duplicateSelectedLayer() {
+    if (!slide || !selectedLayer) return;
+    const id = uid();
+    end();
+    mutate(d => cmd.duplicateLayer(d, slide.id, selectedLayer.id, id));
+    selectElement({ kind: "layer", id });
+  }
+  function copySelectedLayer(event?: ClipboardEvent) {
+    if (!draft || !selectedLayer) return;
+    const token = "Carousel Studio layer " + uid();
+    const media = isImageLayer(selectedLayer) ? draft.media.find(m => m.id === selectedLayer.assetId) : undefined;
+    copiedLayer.current = { layer: structuredClone(selectedLayer), media, token };
+    setHasCopiedLayer(true);
+    if (event) {
+      event.preventDefault();
+      event.clipboardData?.setData("text/plain", token);
+    } else {
+      void navigator.clipboard?.writeText(token).catch(() => {});
+    }
+    toast("레이어를 복사했습니다.");
+  }
+  async function pasteCopiedLayer() {
+    const copied = copiedLayer.current, target = slide?.id, current = draftRef.current;
+    if (!copied || !target || !current) return;
+    try {
+      if (isImageLayer(copied.layer) && !urlsRef.current[copied.layer.assetId]) {
+        const id = copied.layer.assetId;
+        const blob = await db.getBlob(id) ?? await db.getAssetBlob(id);
+        if (!blob) throw Error("원본 이미지 없음");
+        if (draftRef.current?.id !== current.id) return;
+        changeUrls({ ...urlsRef.current, [id]: URL.createObjectURL(blob) });
+      }
+      if (draftRef.current?.id !== current.id || !draftRef.current.slides.some(s => s.id === target)) return;
+      const id = uid();
+      end(); mutate(d => cmd.pasteLayer(d, target, copied.layer, id, copied.media));
+      selectElement({ kind: "layer", id });
+      toast("레이어를 붙여넣었습니다.");
+    } catch { toast("레이어를 붙여넣지 못했습니다."); }
+  }
+  useEffect(() => {
+    const copy = (e: ClipboardEvent) => {
+      if (modal || busy || isEditing(e.target) || window.getSelection()?.toString()) return;
+      if (selectedLayer) copySelectedLayer(e);
+    };
+    const paste = (e: ClipboardEvent) => {
+      if (modal || busy || !slide || isEditing(e.target)) return;
+      const files = clipboardImages(e.clipboardData);
+      if (files.length) {
+        e.preventDefault(); e.stopPropagation();
+        (document.activeElement as HTMLElement)?.blur();
+        void registerAssets(files, "append", true);
+        return;
+      }
+      if (copiedLayer.current && e.clipboardData?.getData("text/plain") === copiedLayer.current.token) {
+        e.preventDefault(); e.stopPropagation(); void pasteCopiedLayer();
+      }
+    };
+    window.addEventListener("copy", copy);
+    window.addEventListener("paste", paste, true);
+    return () => { window.removeEventListener("copy", copy); window.removeEventListener("paste", paste, true); };
+  }, [draft, slide?.id, selectedLayer, modal, busy]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       const target = e.target as HTMLElement;
@@ -736,6 +805,8 @@ export default function App() {
         return;
       }
       if (!slide || !selection) return;
+      if (ctrl && e.key.toLowerCase() === "d" && selectedLayer) { e.preventDefault(); duplicateSelectedLayer(); return; }
+      if (selectedLayer?.locked || selectedLayer?.hidden) return;
       if (
         (e.key === "Delete" || e.key === "Backspace") &&
         selection.kind === "layer"
@@ -903,7 +974,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실</small>
+            <small>개인 캐러셀 작업실 · v1.2</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1229,6 +1300,8 @@ export default function App() {
               <span className="dimension-label">1080 × {draft.height}</span>
             </div>
             <div className="workspace-toolbar-right">
+              <IconButton title="자유 텍스트 추가" onClick={addFreeText}><Type size={19}/></IconButton>
+              <IconButton title="도형 추가" onClick={() => { setLeftTab("media"); setMediaTab("shapes"); }}><Shapes size={18}/></IconButton>
               <button
                 className={"button guide-button " + (guides ? "on" : "")}
                 onClick={() => setGuides((v) => !v)}
@@ -1296,6 +1369,7 @@ export default function App() {
                         cmd.setElementOffset(d, slide.id, field, p),
                       ),
                     layer: (id, p) => layerChange(id, p),
+                    textLayer: (id, text) => mutate(d => cmd.updateTextLayer(d, slide.id, id, text)),
                     photo: (x, y) => photoChange({ x, y }),
                   }}
                 />
@@ -1370,6 +1444,13 @@ export default function App() {
                     <RotateCcw size={17} />
                   </IconButton>
                 </div>
+                {selection?.kind === "field" && <TextInspector
+                  title={fieldNames[selection.id] + " 개별 스타일"}
+                  value={resolvedFieldStyle(slide, selection.id)}
+                  onChange={patch => mutate(d => cmd.updateFieldStyle(d, slide.id, selection.id, patch))}
+                  onReset={() => mutate(d => cmd.updateFieldStyle(d, slide.id, selection.id, null))}
+                  begin={begin} end={end}
+                />}
                 <Section title="배치 프리셋">
                   <LayoutPicker
                     value={slide.layout}
@@ -1483,6 +1564,10 @@ export default function App() {
                         begin={begin}
                         end={end}
                       />
+                      <div className="layer-tools">
+                        <button className="button secondary" aria-pressed={!!slide.photo.flipX} onClick={() => photoChange({flipX: !slide.photo.flipX})}><FlipHorizontal2 size={15}/> 가로 반전</button>
+                        <button className="button secondary" aria-pressed={!!slide.photo.flipY} onClick={() => photoChange({flipY: !slide.photo.flipY})}><FlipVertical2 size={15}/> 세로 반전</button>
+                      </div>
                       <button
                         className="button secondary full"
                         onClick={() => photoChange({ assetId: null })}
@@ -1568,12 +1653,14 @@ export default function App() {
                     </button>
                   }
                 >
-                  <button
-                    className="button secondary full"
-                    onClick={() => setLeftTab("media")}
-                  >
-                    <ImageIcon size={16} /> 미디어에서 추가
-                  </button>
+                  <div className="layer-add-row">
+                    <button className="button secondary" onClick={addFreeText}><Type size={15}/> 텍스트 추가</button>
+                    <button className="button secondary" onClick={() => setLeftTab("media")}><ImageIcon size={15}/> 미디어에서 추가</button>
+                  </div>
+                  <div className="layer-tools">
+                    <button className="button secondary" disabled={!selectedLayer} onClick={() => copySelectedLayer()}><Copy size={15}/> 레이어 복사</button>
+                    <button className="button secondary" disabled={!hasCopiedLayer} onClick={() => void pasteCopiedLayer()}><Clipboard size={15}/> 레이어 붙여넣기</button>
+                  </div>
                   {layers.length === 0 ? (
                     <p className="empty-note">
                       이미지를 자유 레이어로 추가해 배치하고 크기와 회전을
@@ -1582,38 +1669,38 @@ export default function App() {
                   ) : (
                     <div className="layer-list">
                       {[...layers].reverse().map((l) => (
-                        <button
-                          key={l.id}
-                          className={
-                            "layer-row" +
-                            (selectedLayer?.id === l.id ? " current" : "")
-                          }
-                          onClick={() =>
-                            selectElement({ kind: "layer", id: l.id })
-                          }
-                        >
-                          {l.kind === "shape" ? (
-                            <span className="shape-mini">
-                              <Shapes size={18} />
-                            </span>
-                          ) : (
-                            <img src={urls[l.assetId]} alt="" />
-                          )}
-                          <span>
-                            {l.kind === "shape"
-                              ? shapeNames[l.shape.kind] +
-                                (l.shape.text ? " · " + l.shape.text : "")
-                              : (draft.media.find((m) => m.id === l.assetId)
-                                  ?.name ?? "이미지")}
-                          </span>
-                          <Layers size={14} />
-                        </button>
+                        <div key={l.id} className={"layer-row-wrap" + (selectedLayer?.id === l.id ? " current" : "") + (l.hidden ? " is-hidden" : "")}>
+                          <button className="layer-row" title={layerLabel(l, draft)} onClick={() => selectElement({kind:"layer",id:l.id})}>
+                            {l.kind === "shape" ? <span className="shape-mini"><Shapes size={18}/></span> :
+                              l.kind === "text" ? <span className="shape-mini"><Type size={18}/></span> :
+                              <img src={urls[l.assetId]} alt=""/>}
+                            <span>{layerLabel(l, draft)}</span>
+                          </button>
+                          <IconButton title={(l.hidden ? "레이어 표시: " : "레이어 숨기기: ") + layerLabel(l, draft)} active={!!l.hidden}
+                            onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, l.id, {hidden:!l.hidden}))}>
+                            {l.hidden ? <EyeOff size={15}/> : <Eye size={15}/>}
+                          </IconButton>
+                          <IconButton title={(l.locked ? "레이어 잠금 해제: " : "레이어 잠금: ") + layerLabel(l, draft)} active={!!l.locked}
+                            onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, l.id, {locked:!l.locked}))}>
+                            {l.locked ? <Lock size={15}/> : <Unlock size={15}/>}
+                          </IconButton>
+                        </div>
                       ))}
                     </div>
                   )}
                 </Section>
                 {selectedLayer && (
                   <>
+                    <Section title="레이어 편집">
+                      <div className="layer-tools">
+                        <button className="button secondary" onClick={duplicateSelectedLayer}><Copy size={15}/> 레이어 복제</button>
+                        <button className="button secondary" aria-pressed={!!selectedLayer.locked} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {locked:!selectedLayer.locked}))}>{selectedLayer.locked ? <Lock size={15}/> : <Unlock size={15}/>} {selectedLayer.locked ? "잠금 해제" : "잠금"}</button>
+                        <button className="button secondary" aria-pressed={!!selectedLayer.hidden} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {hidden:!selectedLayer.hidden}))}>{selectedLayer.hidden ? <EyeOff size={15}/> : <Eye size={15}/>} {selectedLayer.hidden ? "표시" : "숨기기"}</button>
+                        <button className="button secondary" aria-pressed={!!selectedLayer.lockAspect} disabled={!!selectedLayer.locked || !!selectedLayer.hidden} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {lockAspect:!selectedLayer.lockAspect}))}>{selectedLayer.lockAspect ? <Link2 size={15}/> : <Unlink2 size={15}/>} 비율 고정</button>
+                      </div>
+                      {(selectedLayer.locked || selectedLayer.hidden) && <p className="layer-control-note">잠금을 해제하거나 표시하면 편집할 수 있습니다.</p>}
+                    </Section>
+                    <fieldset className="layer-controls-disabled" disabled={!!selectedLayer.locked || !!selectedLayer.hidden}>
                     <Section title="위치 및 크기">
                       <div className="position-grid">
                         {(
@@ -1657,7 +1744,19 @@ export default function App() {
                         end={end}
                       />
                     </Section>
-                    {selectedLayer.kind === "shape" ? (
+                    <Section title="캔버스 기준 정렬">
+                      <div className="canvas-align-grid">
+                        {([["left","왼쪽"],["center-x","가로 중앙"],["right","오른쪽"],["top","위쪽"],["center-y","세로 중앙"],["bottom","아래쪽"]] as [AlignTarget,string][]).map(([target,label])=><button className="button secondary" key={target} aria-label={"캔버스 "+label+" 정렬"} onClick={() => mutate(d => cmd.alignLayer(d, slide.id, selectedLayer.id, target))}>{label}</button>)}
+                      </div>
+                    </Section>
+                    {selectedLayer.kind === "text" ? <>
+                      <Section title="텍스트 내용">
+                        <label className="text-edit-row"><span>문구</span><textarea aria-label="자유 텍스트 문구" rows={3} value={selectedLayer.text} onFocus={begin} onBlur={end} onChange={e=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,e.target.value))}/></label>
+                        <p className="layer-control-note">캔버스에서 더블클릭해 직접 편집할 수 있습니다. 박스의 높이가 부족하면 텍스트가 잘릴 수 있습니다.</p>
+                      </Section>
+                      <TextInspector title="텍스트 스타일" value={selectedLayer.textStyle} begin={begin} end={end}
+                        onChange={patch=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,patch))}/>
+                    </> : selectedLayer.kind === "shape" ? (
                       <ShapeInspector
                         layer={selectedLayer}
                         begin={begin}
@@ -1675,6 +1774,10 @@ export default function App() {
                       />
                     ) : (
                       <Section title="이미지 크롭">
+                        <div className="layer-tools">
+                          <button className="button secondary" aria-pressed={!!selectedLayer.flipX} onClick={() => layerChange(selectedLayer.id, {flipX: !selectedLayer.flipX})}><FlipHorizontal2 size={15}/> 가로 반전</button>
+                          <button className="button secondary" aria-pressed={!!selectedLayer.flipY} onClick={() => layerChange(selectedLayer.id, {flipY: !selectedLayer.flipY})}><FlipVertical2 size={15}/> 세로 반전</button>
+                        </div>
                         <Range
                           label="크롭 X"
                           value={(selectedLayer.crop ?? legacyCrop).x}
@@ -1793,6 +1896,7 @@ export default function App() {
                         <Trash2 size={16} /> 레이어 삭제
                       </button>
                     </Section>
+                    </fieldset>
                   </>
                 )}
               </>

@@ -12,8 +12,11 @@ import type {
   Point,
   Selection,
   Slide,
+  TextLayer,
+  TextStyle,
 } from "../types/schema";
 import ShapeGraphic from "./ShapeGraphic";
+import { textCSS } from "../lib/textStyle";
 import { legacyCrop } from "../types/schema";
 import { Move, ImagePlus } from "lucide-react";
 
@@ -24,6 +27,7 @@ type Handlers = {
   field: (field: Field, text: string) => void;
   offset: (field: Field, p: Point) => void;
   layer: (id: string, p: LayerPatch) => void;
+  textLayer: (id: string, text: string) => void;
   photo: (x: number, y: number) => void;
 };
 type Props = {
@@ -49,6 +53,7 @@ function TextField({
   handlers,
   onMove,
   list,
+  typography,
 }: {
   field: Field;
   text: string;
@@ -58,6 +63,7 @@ function TextField({
   handlers?: Handlers;
   onMove: (e: ReactPointerEvent, field: Field) => void;
   list?: boolean;
+  typography?: Partial<TextStyle>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -77,7 +83,7 @@ function TextField({
         (!text ? " field-empty" : "")
       }
       data-element={field}
-      style={{ transform: "translate(" + offset.x + "px," + offset.y + "px)" }}
+      style={{ transform: "translate(" + offset.x + "px," + offset.y + "px)", ...textCSS(typography) }}
       onPointerDown={(e) => {
         if (editable) {
           e.stopPropagation();
@@ -158,6 +164,48 @@ function TextField({
       )}
     </div>
   );
+}
+function FreeText({ layer, interactive, selected, handlers }: {
+  layer: TextLayer; interactive: boolean; selected: boolean; handlers?: Handlers;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState(false);
+  const editable = interactive && selected && !layer.locked && editing;
+  useEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el && el.textContent !== layer.text)
+      el.textContent = layer.text;
+  }, [layer.text, editable]);
+  useEffect(() => {
+    if (editable) ref.current?.focus();
+  }, [editable]);
+  useEffect(() => { if (!selected || layer.locked) setEditing(false); }, [selected, layer.locked]);
+  return <div
+    ref={ref}
+    className={"free-text-content" + (editable ? " editing" : "")}
+    style={{ ...textCSS(layer.textStyle), opacity: layer.opacity }}
+    aria-label={editable ? "자유 텍스트 직접 편집" : undefined}
+    role={editable ? "textbox" : undefined}
+    contentEditable={editable ? "plaintext-only" : false}
+    suppressContentEditableWarning
+    spellCheck={false}
+    onDoubleClick={interactive && !layer.locked ? e => {
+      e.stopPropagation(); handlers?.select({ kind: "layer", id: layer.id }); setEditing(true);
+    } : undefined}
+    onPointerDown={editable ? e => e.stopPropagation() : undefined}
+    onFocus={editable ? () => handlers?.begin() : undefined}
+    onBlur={editable ? () => {
+      if (ref.current) {
+        const text = ref.current.innerText.replace(/\r/g, "");
+        handlers?.textLayer(layer.id, text);
+        ref.current.textContent = text;
+      }
+      handlers?.end(); setEditing(false);
+    } : undefined}
+    onInput={editable ? e => handlers?.textLayer(layer.id, e.currentTarget.innerText.replace(/\r/g, "")) : undefined}
+    onKeyDown={editable ? e => { e.stopPropagation(); if (e.key === "Escape") e.currentTarget.blur(); } : undefined}
+    onPaste={editable ? e => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); } : undefined}
+  >{interactive ? undefined : layer.text}</div>;
 }
 export default function SlideCanvas({
   slide,
@@ -280,7 +328,7 @@ export default function SlideCanvas({
     });
   }
   function moveLayer(e: ReactPointerEvent, l: FloatingElement) {
-    if (!handlers) return;
+    if (!handlers || l.locked || l.hidden) return;
     handlers.select({ kind: "layer", id: l.id });
     const el = root.current!.querySelector('[data-element="' + l.id + '"]')!,
       b = getBounds(el),
@@ -296,7 +344,7 @@ export default function SlideCanvas({
     sx: number,
     sy: number,
   ) {
-    if (!handlers) return;
+    if (!handlers || l.locked || l.hidden) return;
     const a = (l.rotation * Math.PI) / 180,
       c = Math.cos(a),
       s = Math.sin(a),
@@ -329,7 +377,7 @@ export default function SlideCanvas({
       } else setSnapGuides([]);
       let w = Math.max(20, l.width + sx * localX),
         h = Math.max(20, l.height + sy * localY);
-      if (ev.shiftKey) {
+      if (ev.shiftKey || l.lockAspect) {
         if (
           Math.abs(w - l.width) / l.width >
           Math.abs(h - l.height) / l.height
@@ -352,7 +400,7 @@ export default function SlideCanvas({
     });
   }
   function rotate(e: ReactPointerEvent, l: FloatingElement) {
-    if (!handlers) return;
+    if (!handlers || l.locked || l.hidden) return;
     const r = root.current!.getBoundingClientRect(),
       cx = r.left + (l.x + l.width / 2) * scale,
       cy = r.top + (l.y + l.height / 2) * scale;
@@ -373,8 +421,8 @@ export default function SlideCanvas({
     const b = getBounds(e.currentTarget);
     drag(e, (dx, dy) =>
       handlers.photo(
-        clamp(slide.photo.x - (dx / b.w) * 100, 0, 100),
-        clamp(slide.photo.y - (dy / b.h) * 100, 0, 100),
+        clamp(slide.photo.x - (dx / b.w) * 100 * (slide.photo.flipX ? -1 : 1), 0, 100),
+        clamp(slide.photo.y - (dy / b.h) * 100 * (slide.photo.flipY ? -1 : 1), 0, 100),
       ),
     );
   }
@@ -389,6 +437,7 @@ export default function SlideCanvas({
       handlers={handlers}
       onMove={moveField}
       list={layout === "list" && id === "body"}
+      typography={slide.fieldStyles?.[id]}
     />
   );
   const hasSlot = [
@@ -408,7 +457,7 @@ export default function SlideCanvas({
       onPointerDown={interactive ? movePhoto : undefined}
     >
       {slide.photo.assetId && urls[slide.photo.assetId] ? (
-        <img
+        <div className="photo-image-flip" style={{ transform: `scale(${slide.photo.flipX ? -1 : 1}, ${slide.photo.flipY ? -1 : 1})` }}><img
           draggable={false}
           src={urls[slide.photo.assetId]}
           alt=""
@@ -417,7 +466,7 @@ export default function SlideCanvas({
             transform: "scale(" + slide.photo.zoom + ")",
             transformOrigin: slide.photo.x + "% " + slide.photo.y + "%",
           }}
-        />
+        /></div>
       ) : (
         <div className="photo-placeholder">
           <ImagePlus size={64} />
@@ -488,12 +537,12 @@ export default function SlideCanvas({
           ["split-bottom", "split-right"].includes(layout) &&
           photo}
       </div>
-      {slide.floating.map((l) => (
+      {slide.floating.filter(l => !l.hidden).map((l) => (
         <div
           key={l.id}
           data-element={l.id}
           className={
-            "floating-layer" +
+            "floating-layer" + (l.locked ? " layer-locked" : "") +
             (isSelected("layer", l.id) ? " element-selected" : "")
           }
           style={{
@@ -505,7 +554,9 @@ export default function SlideCanvas({
           }}
           onPointerDown={interactive ? (e) => moveLayer(e, l) : undefined}
         >
-          {l.kind === "shape" ? (
+          {l.kind === "text" ? (
+            <FreeText layer={l} interactive={interactive} selected={isSelected("layer", l.id)} handlers={handlers} />
+          ) : l.kind === "shape" ? (
             <ShapeGraphic
               width={l.width}
               height={l.height}
@@ -513,7 +564,7 @@ export default function SlideCanvas({
               opacity={l.opacity}
             />
           ) : (
-            <div className="layer-image-crop" style={{ opacity: l.opacity }}>
+            <div className="layer-image-crop" style={{ opacity: l.opacity, transform: `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` }}>
               <img
                 draggable={false}
                 src={urls[l.assetId] || undefined}
@@ -535,7 +586,7 @@ export default function SlideCanvas({
               />
             </div>
           )}
-          {isSelected("layer", l.id) && (
+          {isSelected("layer", l.id) && !l.locked && (
             <>
               <div className="rotate-stem" />
               <button
