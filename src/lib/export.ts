@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { createElement } from "react";
 import SlideCanvas from "../components/SlideCanvas";
+import { imageDimensions } from "./imageDimensions";
 import type { Draft, Slide } from "../types/schema";
 export async function captureSlide(
   slide: Slide,
@@ -31,10 +32,8 @@ export async function captureSlide(
       dpr: 1,
       embedFonts: true,
     });
-    const bitmap = await createImageBitmap(blob);
-    const ok =
-      bitmap.width === 1080 * scale && bitmap.height === height * scale;
-    bitmap.close();
+    const size = await imageDimensions(blob);
+    const ok = size.width === 1080 * scale && size.height === height * scale;
     if (!ok) throw new Error("PNG 출력 크기가 일치하지 않습니다.");
     return blob;
   } finally {
@@ -53,7 +52,7 @@ export function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 export const fileName = (i: number) => String(i + 1).padStart(2, "0") + ".png";
-export async function exportAll(
+export async function makeExportZip(
   d: Draft,
   urls: Record<string, string>,
   scale: 1 | 2,
@@ -67,8 +66,5 @@ export async function exportAll(
       await captureSlide(d.slides[i], d.height, urls, scale),
     );
   }
-  download(
-    await zip.generateAsync({ type: "blob" }),
-    d.name.replace(/[\\/:*?"<>|]/g, "_") + ".zip",
-  );
+  return { blob: await zip.generateAsync({ type: "blob", mimeType: "application/zip" }), name: d.name.replace(/[\\/:*?"<>|]/g, "_") + ".zip" };
 }

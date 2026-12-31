@@ -1,6 +1,6 @@
-# Carousel Studio v1.4 — 인스타그램 캐러셀 편집기
+# Carousel Studio v1.5 — 인스타그램 캐러셀 편집기
 
-Chrome 최신 버전용 개인 로컬 캐러셀 편집기입니다. React + TypeScript + Vite 기반이며 서버, 로그인, 원격 데이터베이스가 필요하지 않습니다. 폰트와 런타임도 빌드 시 앱 내부에 번들됩니다.
+데스크톱 Chrome 최신 버전 및 iPhone Safari용 개인 로컬 캐러셀 편집기입니다. React + TypeScript + Vite 기반이며 서버, 로그인, 원격 데이터베이스가 필요하지 않습니다. 폰트와 런타임도 빌드 시 앱 내부에 번들됩니다.
 
 ## 실행
 
@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Vite가 출력한 로컬 주소를 Chrome에서 엽니다. 최초 실행 시 샘플 초안(6장)이 생성됩니다.
+Vite가 출력한 로컬 주소를 Chrome에서 엽니다. 배포 후 iPhone Safari에서도 동일한 HTTPS 주소를 엽니다. 최초 실행 시 샘플 초안(6장)이 생성됩니다.
 
 ```sh
 npm run build
@@ -163,3 +163,14 @@ npm --prefix mcp start
 5. ChatGPT Plugins → 맞춤형 MCP 서버 추가 → Tunnel에서 만든 터널을 고릅니다. 도구 조회 후 편집기의 MCP 연결을 유지한 상태에서 `get_editor_state`를 먼저 호출합니다. 그 다음 `preview_edit_plan`, `apply_edit_plan`을 테스트합니다.
 
 **주의:** Secure MCP Tunnel은 별도의 OpenAI Platform 터널 권한과 런타임 API 키를 요구합니다. 이 키는 모델 생성용으로 사용하지 않지만, 사용자의 Pro 구독과 자동으로 동일한 권한이 부여된다고 가정할 수 없습니다. 서버를 공개 URL로 무인증 노출하지 마세요.
+
+
+## v1.5 — iPhone Safari 및 모바일 편집
+
+- 동일한 GitHub Pages 주소에서 자동으로 모바일 UI를 표시합니다. 하단 **캔버스 / 슬라이드 / 미디어 / 속성** 탭으로 전환하거나 선택된 탭을 다시 눌러 패널을 닫습니다.
+- 사진과 ZIP은 iPhone의 파일/사진 선택기를 사용합니다. 폴더 업로드, 드롭 및 이미지 클립보드는 OS·Safari가 지원하는 범위에 따르며, 지원되지 않으면 ZIP/파일 선택 버튼을 사용합니다.
+- 터치 이동·회전·크기 조절, 스크롤 가능한 속성 패널, 가상 키보드에 맞춘 화면 높이, 안전 영역 대응을 제공합니다. 정확한 텍스트 편집/부분 서식은 속성 패널에서도 조작할 수 있습니다.
+- 모바일 PNG 및 ZIP은 생성 후 **저장** 링크 또는 지원되는 경우 **공유** 버튼을 제공합니다. iOS 공유 메뉴에서 사진 또는 파일 앱으로 저장하세요. 기존 PC 자동 다운로드는 유지합니다.
+- 초안과 원본 미디어는 기존 IndexedDB에 저장됩니다. Blob 기록이 실패하는 WebKit 환경에서는 같은 저장소에 원본 바이트와 MIME을 기록하고, 읽을 때 Blob으로 복원합니다. 기존 DB 버전과 Blob 레코드는 그대로 유지됩니다. PC와 iPhone 간 자동 동기화는 제공하지 않습니다. Safari의 저장 공간 정책에 따라 데이터가 삭제될 수 있으니 중요한 작업물은 별도 보관하세요.
+- 로컬 MCP는 별도 PC 연결 기능으로 유지됩니다. 모바일에서 MCP 연결을 자동 제공하지 않으며, JSON AI 명령은 모바일에도 동일하게 제공됩니다.
+- 자동 테스트: `tests/mobile.py` — iPhone 13 뷰포트에서 WebKit 또는 Chromium으로 실행 (`TEST_ENGINE=webkit` 또는 `TEST_ENGINE=chromium`). 실제 iPhone의 네이티브 공유·사진 앱 저장은 실기 확인이 필요합니다.

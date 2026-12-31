@@ -42,7 +42,7 @@ import {
   FileImage,
   Pencil,
   Shapes,
-  Sparkles, Type, Lock, Unlock, Eye, EyeOff, Clipboard, FlipHorizontal2, FlipVertical2, Link2, Unlink2,
+  Sparkles, Type, Share2, Lock, Unlock, Eye, EyeOff, Clipboard, FlipHorizontal2, FlipVertical2, Link2, Unlink2,
 } from "lucide-react";
 import type {
   Draft,
@@ -98,6 +98,9 @@ const layerLabel = (l: FloatingElement, draft: Draft) =>
   l.kind === "shape" ? shapeNames[l.shape.kind] + (l.shape.text ? " · " + l.shape.text : "") :
   draft.media.find(m => m.id === l.assetId)?.name ?? "이미지";
 
+type MobilePane = "canvas" | "slides" | "media" | "properties";
+type ExportFile = { blob: Blob; name: string; url: string };
+const isAppleTouch = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 type SaveStatus = "loading" | "dirty" | "saving" | "saved" | "error";
 function IconButton({
   title,
@@ -203,6 +206,7 @@ export default function App() {
     [message, setMessage] = useState(""),
     [guides, setGuides] = useState(true),
     [leftTab, setLeftTab] = useState<"slides" | "media">("slides"),
+    [mobilePane, setMobilePane] = useState<MobilePane>("canvas"),
     [rightTab, setRightTab] = useState<"design" | "layers">("design"),
     [mediaTab, setMediaTab] = useState<"photos" | "assets" | "shapes">(
       "photos",
@@ -215,6 +219,7 @@ export default function App() {
     [script, setScript] = useState(""),
     [draftList, setDraftList] = useState<Draft[]>([]),
     [exportScale, setExportScale] = useState<1 | 2>(1),
+    [exportFile, setExportFile] = useState<ExportFile | null>(null),
     [busy, setBusy] = useState(""),
     [dragOver, setDragOver] = useState(false),
     [scale, setScale] = useState(0.4),
@@ -236,6 +241,36 @@ export default function App() {
     viewport = useRef<HTMLDivElement>(null),
     dragged = useRef<number | null>(null),
     saveTimer = useRef<number | undefined>(undefined);
+  // iOS Safari's on-screen keyboard changes the visual, not layout, viewport.
+  useEffect(() => {
+    const visual = window.visualViewport;
+    if (!visual) return;
+    const resize = () => {
+      const mobile = matchMedia("(max-width: 950px)").matches;
+      if (mobile && visual.scale === 1) document.documentElement.style.setProperty("--mobile-app-height", visual.height + "px");
+      else document.documentElement.style.removeProperty("--mobile-app-height");
+    };
+    resize();
+    visual.addEventListener("resize", resize);
+    window.addEventListener("resize", resize);
+    return () => {
+      visual.removeEventListener("resize", resize);
+      window.removeEventListener("resize", resize);
+      document.documentElement.style.removeProperty("--mobile-app-height");
+    };
+  }, []);
+  useEffect(() => {
+    return () => { if (exportFile) URL.revokeObjectURL(exportFile.url); };
+  }, [exportFile]);
+  function openLeft(tab: "slides" | "media") {
+    setLeftTab(tab);
+    setMobilePane(tab);
+  }
+  function mobileNavigate(pane: MobilePane) {
+    if (mobilePane === pane) { setMobilePane("canvas"); return; }
+    if (pane === "slides" || pane === "media") setLeftTab(pane);
+    setMobilePane(pane);
+  }
   const slide =
     draft?.slides.find((s) => s.id === selectedId) ?? draft?.slides[0];
   const index =
@@ -313,6 +348,7 @@ export default function App() {
     setSelection(null);
     setRichSelection(null);
     setLeftTab("slides");
+    setMobilePane("canvas");
     setRightTab("design");
     setStatus("saved");
     try {
@@ -424,8 +460,10 @@ export default function App() {
     if (!viewport.current || !draft) return;
     const element = viewport.current;
     const resize = () => {
-      const w = element.clientWidth - 48,
-        h = element.clientHeight - 42;
+      const computed = getComputedStyle(element);
+      const mobile = matchMedia("(max-width: 950px)").matches;
+      const w = element.clientWidth - (mobile ? parseFloat(computed.paddingLeft) + parseFloat(computed.paddingRight) : 48),
+        h = element.clientHeight - (mobile ? parseFloat(computed.paddingTop) + parseFloat(computed.paddingBottom) : 42);
       setScale(
         Math.max(0.08, Math.min(w / 1080, h / draft.height) * (zoom / 100)),
       );
@@ -559,7 +597,7 @@ export default function App() {
         );
         selectElement({ kind: "layer", id: placements.at(-1)!.id });
       }
-      setLeftTab("media");
+      openLeft("media");
       setMediaTab("assets");
       toast(
         payloads.length +
@@ -654,9 +692,13 @@ export default function App() {
     const current = draftRef.current,
       slideId = slide?.id;
     if (!current || !slideId || !files.length) return;
-    const accepted = Array.from(files).filter(
-      (f) => f.type.startsWith("image/") && !/svg/i.test(f.type),
-    );
+    const inferredTypes: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", avif: "image/avif", heic: "image/heic", heif: "image/heif" };
+    const accepted = Array.from(files).flatMap(f => {
+      if (/\.svg$/i.test(f.name) || /svg/i.test(f.type)) return [];
+      if (f.type.startsWith("image/")) return [f];
+      const type = inferredTypes[f.name.split(".").at(-1)?.toLowerCase() ?? ""];
+      return type ? [new File([f], f.name, { type, lastModified: f.lastModified })] : [];
+    });
     if (!accepted.length) {
       toast("PNG, JPG, WebP 등 로컬 이미지 파일을 선택하세요. (SVG 제외)");
       return;
@@ -665,15 +707,15 @@ export default function App() {
       const media: Media[] = [],
         next = { ...urlsRef.current };
       for (const file of accepted) {
-        const bitmap = await createImageBitmap(file);
+        const { imageDimensions } = await import("./lib/imageDimensions");
+        const size = await imageDimensions(file);
         const m = {
           id: uid(),
           name: file.name,
           type: file.type,
-          width: bitmap.width,
-          height: bitmap.height,
+          width: size.width,
+          height: size.height,
         };
-        bitmap.close();
         await db.saveBlob(m.id, file);
         next[m.id] = URL.createObjectURL(file);
         media.push(m);
@@ -687,7 +729,8 @@ export default function App() {
       if (asLayer) {
         for (const m of media) addLayer(m, slideId);
       } else {
-        setLeftTab("media");
+        openLeft("media");
+        setMediaTab("photos");
         toast(media.length + "개의 사진을 추가했습니다.");
       }
     } catch (e) {
@@ -937,30 +980,38 @@ export default function App() {
   async function runExport(all: boolean) {
     if (!draft || !slide) return;
     setModal(null);
+    setExportFile(null);
     setBusy(all ? "슬라이드 1 / " + draft.slides.length : "PNG 생성 중");
     try {
-      const { captureSlide, download, exportAll } = await import(
-        "./lib/export"
-      );
-      if (all)
-        await exportAll(draft, urls, exportScale, (n) =>
-          setBusy("슬라이드 " + n + " / " + draft.slides.length),
-        );
-      else
-        download(
-          await captureSlide(slide, draft.height, urls, exportScale),
-          fileName(index),
-        );
-      toast("내보내기가 완료되었습니다.");
+      const { captureSlide, download, makeExportZip } = await import("./lib/export");
+      const result = all
+        ? await makeExportZip(draft, urls, exportScale, n => setBusy("슬라이드 " + n + " / " + draft.slides.length))
+        : { blob: await captureSlide(slide, draft.height, urls, exportScale), name: fileName(index) };
+      // Safari needs a fresh user gesture for reliable downloads and native sharing.
+      if (isAppleTouch() || matchMedia("(max-width: 950px) and (pointer: coarse)").matches) {
+        setExportFile({ ...result, url: URL.createObjectURL(result.blob) });
+      } else {
+        download(result.blob, result.name);
+        toast("내보내기가 완료되었습니다.");
+      }
     } catch (e) {
       console.error(e);
-      toast(
-        "내보내기 실패: " +
-          (e instanceof Error ? e.message : "다시 시도해 주세요."),
-      );
+      toast("내보내기 실패: " + (e instanceof Error ? e.message : "다시 시도해 주세요."));
     } finally {
       setBusy("");
     }
+  }
+  function shareExport() {
+    if (!exportFile) return;
+    const file = new File([exportFile.blob], exportFile.name, { type: exportFile.blob.type || (exportFile.name.endsWith(".zip") ? "application/zip" : "image/png") });
+    if (!navigator.canShare?.({ files: [file] })) {
+      toast("이 기기에서는 파일 공유를 지원하지 않습니다. 다운로드를 이용하세요.");
+      return;
+    }
+    // Call immediately within the Save/Share button's activation.
+    void navigator.share({ files: [file] }).catch(e => {
+      if (e?.name !== "AbortError") toast("공유 실패. 다운로드를 이용하세요.");
+    });
   }
   const parsed = modal === "script" ? parseScript(script) : [];
   function prepareAiPlan(raw:unknown,requireTarget=false) {
@@ -1057,7 +1108,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v1.4</small>
+            <small>개인 캐러셀 작업실 · v1.5</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1085,6 +1136,7 @@ export default function App() {
           }
         </span>
         <div className="top-spacer" />
+        <div className="header-actions">
         <div className="history-tools">
           <IconButton
             title="실행 취소 (Ctrl+Z)"
@@ -1120,20 +1172,21 @@ export default function App() {
         >
           <Download size={17} /> 내보내기 <ChevronDown size={14} />
         </button>
+        </div>
       </header>
-      <div className="editor-grid">
+      <div className={`editor-grid mobile-pane-${mobilePane}`}>
         <aside className="left-panel">
           <div className="panel-tabs">
             <button
               className={leftTab === "slides" ? "current" : ""}
-              onClick={() => setLeftTab("slides")}
+              onClick={() => openLeft("slides")}
             >
               <Grid2X2 size={16} /> 슬라이드{" "}
               <span className="count">{draft.slides.length}</span>
             </button>
             <button
               className={leftTab === "media" ? "current" : ""}
-              onClick={() => setLeftTab("media")}
+              onClick={() => openLeft("media")}
             >
               <ImageIcon size={16} /> 미디어
             </button>
@@ -1143,7 +1196,7 @@ export default function App() {
               <div className="panel-intro">
                 <div>
                   <h2>슬라이드</h2>
-                  <p>끌어서 순서 변경</p>
+                  <p><span className="desktop-note">끌어서 순서 변경</span><span className="mobile-note">화살표로 순서 변경</span></p>
                 </div>
                 <IconButton title="슬라이드 추가" onClick={createSlide}>
                   <Plus size={21} />
@@ -1296,8 +1349,8 @@ export default function App() {
                       }}
                     >
                       <ImageIcon size={27} />
-                      <strong>사진을 끌어다 놓기</strong>
-                      <span>또는 클릭하여 파일 선택</span>
+                      <strong><span className="desktop-note">사진을 끌어다 놓기</span><span className="mobile-note">사진 선택</span></strong>
+                      <span><span className="desktop-note">또는 클릭하여 파일 선택</span><span className="mobile-note">사진 보관함 또는 파일에서 추가</span></span>
                     </button>
                     <button
                       className="button secondary full"
@@ -1387,12 +1440,13 @@ export default function App() {
             </div>
             <div className="workspace-toolbar-right">
               <IconButton title="자유 텍스트 추가" onClick={addFreeText}><Type size={19}/></IconButton>
-              <IconButton title="도형 추가" onClick={() => { setLeftTab("media"); setMediaTab("shapes"); }}><Shapes size={18}/></IconButton>
+              <IconButton title="도형 추가" onClick={() => { openLeft("media"); setMediaTab("shapes"); }}><Shapes size={18}/></IconButton>
               <button
                 className={"button guide-button " + (guides ? "on" : "")}
+                aria-label="안전 가이드" aria-pressed={guides}
                 onClick={() => setGuides((v) => !v)}
               >
-                <Grid2X2 size={15} /> 안전 가이드{" "}
+                <Grid2X2 size={15} /> <span className="guide-label">안전 가이드</span>{" "}
                 <span className="switch">
                   <i />
                 </span>
@@ -1621,7 +1675,7 @@ export default function App() {
                     <button
                       className="text-button"
                       onClick={() => {
-                        setLeftTab("media");
+                        openLeft("media");
                       }}
                     >
                       사진 선택
@@ -1752,7 +1806,7 @@ export default function App() {
                 >
                   <div className="layer-add-row">
                     <button className="button secondary" onClick={addFreeText}><Type size={15}/> 텍스트 추가</button>
-                    <button className="button secondary" onClick={() => setLeftTab("media")}><ImageIcon size={15}/> 미디어에서 추가</button>
+                    <button className="button secondary" onClick={() => openLeft("media")}><ImageIcon size={15}/> 미디어에서 추가</button>
                   </div>
                   <div className="layer-tools">
                     <button className="button secondary" disabled={!selectedLayer} onClick={() => copySelectedLayer()}><Copy size={15}/> 레이어 복사</button>
@@ -2017,6 +2071,26 @@ export default function App() {
           </div>
         </aside>
       </div>
+      <nav className="mobile-navigation" aria-label="모바일 편집 도구">
+        {([
+          ["canvas", "캔버스", Maximize],
+          ["slides", "슬라이드", Grid2X2],
+          ["media", "미디어", ImageIcon],
+          ["properties", "속성", Settings2],
+        ] as const).map(([pane, label, Icon]) => (
+          <button key={pane} aria-pressed={mobilePane === pane} onClick={() => mobileNavigate(pane)}>
+            <Icon size={20}/><span>{label}</span>
+          </button>
+        ))}
+      </nav>
+      {exportFile && <Modal title="파일 준비 완료" onClose={() => setExportFile(null)}>
+        <p className="modal-desc">{exportFile.name} · 다운로드하거나 iPhone 공유 메뉴에서 저장하세요.</p>
+        {exportFile.name.endsWith(".png") && <img className="export-preview" src={exportFile.url} alt="내보낸 슬라이드 미리보기" />}
+        <div className="export-buttons">
+          <a className="button primary full" href={exportFile.url} download={exportFile.name}><Download size={18}/> {exportFile.name} 저장</a>
+          {typeof navigator.share === "function" && <button className="button secondary full" onClick={shareExport}><Share2 size={18}/> 공유 / 사진 또는 파일에 저장</button>}
+        </div>
+      </Modal>}
       {modal === "ai" && <Modal title="AI 명령" onClose={closeModal} wide>
         <AiCommandPanel bridge={mcpBridge}
           preview={raw=>{const prepared=prepareAiPlan(raw);aiPreviewRef.current=prepared;return summarizeAi(prepared);}}

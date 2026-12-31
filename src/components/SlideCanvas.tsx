@@ -48,6 +48,11 @@ type Props = {
 };
 type Guide = { axis: "x" | "y"; pos: number };
 type Bounds = { x: number; y: number; w: number; h: number };
+const editableMode = (() => {
+  const el = document.createElement("div");
+  try { el.contentEditable = "plaintext-only"; return "plaintext-only" as const; }
+  catch { return "true" as const; }
+})();
 const clamp = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
 function paintText(el: HTMLElement, text: string, marks?: TextMark[]) {
@@ -144,6 +149,15 @@ function TextField({
     const range = ref.current && selectedRange(ref.current);
     if (range) handlers?.textRange({ kind: "field", id: field }, range);
   };
+  useEffect(() => {
+    if (!editable || !selected) return;
+    const changed = () => {
+      const r = ref.current && selectedRange(ref.current);
+      if (r && r.end > r.start) handlers?.textRange({ kind: "field", id: field }, r);
+    };
+    document.addEventListener("selectionchange", changed);
+    return () => document.removeEventListener("selectionchange", changed);
+  }, [editable, selected, handlers, field]);
   const input = (el: HTMLElement) => handlers?.field(field, el.innerText.replace(/\r/g, ""));
   // Read-only and interactive modes have identical element structure and dimensions.
   return (
@@ -176,7 +190,7 @@ function TextField({
       <div
         ref={ref}
         className="field-text"
-        contentEditable={editable ? "plaintext-only" : false}
+        contentEditable={editable ? editableMode : false}
         suppressContentEditableWarning
         spellCheck={false}
         data-placeholder={
@@ -261,6 +275,15 @@ function FreeText({ layer, interactive, selected, handlers }: {
     const range = ref.current && selectedRange(ref.current);
     if (range) handlers?.textRange({ kind: "layer", id: layer.id }, range);
   };
+  useEffect(() => {
+    if (!editable) return;
+    const changed = () => {
+      const r = ref.current && selectedRange(ref.current);
+      if (r && r.end > r.start) handlers?.textRange({ kind: "layer", id: layer.id }, r);
+    };
+    document.addEventListener("selectionchange", changed);
+    return () => document.removeEventListener("selectionchange", changed);
+  }, [editable, handlers, layer.id]);
   const input = (el: HTMLElement) => handlers?.textLayer(layer.id, el.innerText.replace(/\r/g, ""));
   return <div
     ref={ref}
@@ -268,7 +291,7 @@ function FreeText({ layer, interactive, selected, handlers }: {
     style={{ ...textCSS(layer.textStyle), opacity: layer.opacity }}
     aria-label={editable ? "자유 텍스트 직접 편집" : undefined}
     role={editable ? "textbox" : undefined}
-    contentEditable={editable ? "plaintext-only" : false}
+    contentEditable={editable ? editableMode : false}
     suppressContentEditableWarning
     spellCheck={false}
     onDoubleClick={interactive && !layer.locked ? e => {
@@ -381,16 +404,23 @@ export default function SlideCanvas({
     e: ReactPointerEvent,
     move: (dx: number, dy: number, ev: PointerEvent) => void,
   ) {
-    if (!handlers || e.button !== 0) return;
+    if (!handlers || e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
     e.stopPropagation();
     (document.activeElement as HTMLElement)?.blur();
     handlers.begin();
     const sx = e.clientX,
       sy = e.clientY;
-    const onMove = (ev: PointerEvent) =>
-      move((ev.clientX - sx) / scale, (ev.clientY - sy) / scale, ev);
-    const end = () => {
+    const pointerId = e.pointerId;
+    const target = e.currentTarget;
+    try { target.setPointerCapture(pointerId); } catch { /* window events remain the fallback */ }
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) move((ev.clientX - sx) / scale, (ev.clientY - sy) / scale, ev);
+    };
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      try { if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId); } catch {}
+
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
@@ -574,6 +604,7 @@ export default function SlideCanvas({
           height,
           background: style.background,
           color: style.color,
+          ...(interactive ? { "--touch-target": Math.min(240, Math.max(48, 34 / scale)) + "px", "--touch-visual": Math.min(90, Math.max(25, 11 / scale)) + "px" } : {}),
           "--slide-accent": style.accent,
           "--slide-title": style.titleSize + "px",
           "--slide-body": style.bodySize + "px",

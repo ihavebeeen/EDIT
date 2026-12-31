@@ -67,7 +67,7 @@ async function operation<T>(
     const tx = d.transaction(store, mode),
       r = action(tx.objectStore(store));
     tx.oncomplete = () => resolve(r.result);
-    tx.onabort = tx.onerror = () => reject(tx.error || r.error);
+    tx.onabort = () => reject(r.error || tx.error);
   });
 }
 export const listDrafts = async () =>
@@ -78,48 +78,72 @@ export const saveDraft = (d: Draft) =>
   operation("drafts", "readwrite", (s) => s.put(d));
 export const deleteDraft = (id: string) =>
   operation("drafts", "readwrite", (s) => s.delete(id));
-export const saveBlob = (id: string, blob: Blob) =>
-  operation("blobs", "readwrite", (s) => s.put(blob, id));
-export const getBlob = (id: string) =>
-  operation<Blob | undefined>("blobs", "readonly", (s) => s.get(id));
+// Some WebKit storage configurations cannot persist a Blob/File directly.
+// Preserve bytes + MIME in the same binary store only as a fallback; always expose Blob.
+type StoredBlob = Blob | { bytes: ArrayBuffer; mime: string };
+let useByteRecords = false;
+const asBytes = async (blob: Blob): Promise<StoredBlob> => ({ bytes: await blob.arrayBuffer(), mime: blob.type });
+const fromStored = (value: StoredBlob | undefined): Blob | undefined =>
+  value instanceof Blob ? value : value ? new Blob([value.bytes], { type: value.mime }) : undefined;
+const blobError = (error: unknown) =>
+  !error || error instanceof DOMException && ["UnknownError", "DataCloneError", "NotReadableError", "AbortError"].includes(error.name);
+export async function saveBlob(id: string, blob: Blob) {
+  if (!useByteRecords) {
+    try { return await operation("blobs", "readwrite", s => s.put(blob, id)); }
+    catch (error) { if (!blobError(error)) throw error; useByteRecords = true; }
+  }
+  const stored = await asBytes(blob);
+  return operation("blobs", "readwrite", s => s.put(stored, id));
+}
+export const getBlob = async (id: string) =>
+  fromStored(await operation<StoredBlob | undefined>("blobs", "readonly", s => s.get(id)));
 export const listAssetCatalog = async (): Promise<AssetCatalog> => ({
   version: 1,
   assets: await operation<AssetMeta[]>("assetMeta", "readonly", (s) =>
     s.getAll(),
   ),
 });
-export const getAssetThumb = (id: string) =>
-  operation<Blob | undefined>("assetThumbs", "readonly", (s) => s.get(id));
+export const getAssetThumb = async (id: string) =>
+  fromStored(await operation<StoredBlob | undefined>("assetThumbs", "readonly", s => s.get(id)));
 export async function getAssetBlob(id: string) {
-  return (
-    await operation<{ original: Blob; render: Blob } | undefined>(
-      "assetBlobs",
-      "readonly",
-      (s) => s.get(id),
-    )
-  )?.render;
+  const asset = await operation<{ original: StoredBlob; render: StoredBlob } | undefined>(
+    "assetBlobs", "readonly", s => s.get(id));
+  return fromStored(asset?.render);
 }
-export async function commitAssetPack(
-  catalog: AssetCatalog,
-  payloads: AssetPayload[],
-) {
+type StoredAssetPayload = { meta: AssetMeta; original: StoredBlob; render: StoredBlob; thumb: StoredBlob };
+async function storeAssetPack(catalog: AssetCatalog, payloads: StoredAssetPayload[]) {
   const d = await db();
   return new Promise<void>((resolve, reject) => {
-    const tx = d.transaction(
-        ["assetMeta", "assetBlobs", "assetThumbs"],
-        "readwrite",
-      ),
+    const tx = d.transaction(["assetMeta", "assetBlobs", "assetThumbs"], "readwrite"),
       meta = tx.objectStore("assetMeta"),
       blobs = tx.objectStore("assetBlobs"),
       thumbs = tx.objectStore("assetThumbs");
-    catalog.assets.forEach((a) => meta.put(a));
-    payloads.forEach((a) => {
-      blobs.put({ original: a.original, render: a.render }, a.meta.id);
-      thumbs.put(a.thumb, a.meta.id);
-    });
+    let requestError: DOMException | null = null;
     tx.oncomplete = () => resolve();
-    tx.onerror = tx.onabort = () => reject(tx.error);
+    tx.onerror = (event) => { requestError = (event.target as IDBRequest).error ?? null; };
+    tx.onabort = () => reject(requestError ?? tx.error);
+    try {
+      catalog.assets.forEach(a => meta.put(a));
+      payloads.forEach(a => {
+        blobs.put({ original: a.original, render: a.render }, a.meta.id);
+        thumbs.put(a.thumb, a.meta.id);
+      });
+    } catch (error) {
+      tx.abort();
+      reject(error);
+    }
   });
+}
+export async function commitAssetPack(catalog: AssetCatalog, payloads: AssetPayload[]) {
+  if (!useByteRecords) {
+    try { return await storeAssetPack(catalog, payloads); }
+    catch (error) { if (!blobError(error)) throw error; useByteRecords = true; }
+  }
+  const stored: StoredAssetPayload[] = [];
+  for (const item of payloads) {
+    stored.push({ meta: item.meta, original: await asBytes(item.original), render: await asBytes(item.render), thumb: await asBytes(item.thumb) });
+  }
+  return storeAssetPack(catalog, stored);
 }
 export async function loadUrls(d: Draft) {
   const ids = new Set(d.media.map((m) => m.id));
