@@ -9,7 +9,7 @@ const types: Record<string, string> = {
 };
 export const ASSET_DRAG_TYPE = "application/x-carousel-asset";
 export const ASSET_ACCEPT = ".png,.webp,.jpg,.jpeg,.svg,.zip";
-export type SourceAsset = { path: string; blob: Blob };
+export type SourceAsset = { path: string; blob: Blob; stableId?: string };
 export type ReadReport = { items: SourceAsset[]; skipped: number };
 const maxFile = 40 * 1024 * 1024;
 const maxEntries = 2500;
@@ -67,9 +67,28 @@ export async function expandFiles(
         decodeFileName: zipName,
       });
       const entries = Object.values(zip.files);
+      // Private Penpot pack: validated local path-to-ID mapping, not a remote URL.
+      // Stable IDs let source design templates find personally imported photos.
+      const ids = new Map<string,string>(), seenIds = new Set<string>();
+      const manifest = zip.file("carousel-penpot-assets.json");
+      if (manifest) {
+        try {
+          const data = await manifest.async("string");
+          if (data.length > 400_000) throw Error("manifest size");
+          const list = JSON.parse(data) as {version?:number;assets?:{path:string;id:string}[]};
+          if (list.version !== 1 || !Array.isArray(list.assets) || list.assets.length > maxEntries) throw Error("manifest format");
+          for (const a of list.assets) {
+            if (typeof a.path !== "string" || typeof a.id !== "string" || !/^penpot-(img|png)-[a-f0-9-]{36}$/.test(a.id)) continue;
+            const path = normalizePath(a.path);
+            if (supported(path) && !seenIds.has(a.id) && !ids.has(path)) {
+              ids.set(path,a.id); seenIds.add(a.id);
+            }
+          }
+        } catch { /* Standard ZIP import remains supported without metadata. */ }
+      }
       let i = 0;
       for (const entry of entries) {
-        if (entry.dir) continue;
+        if (entry.dir || entry.name === "carousel-penpot-assets.json" || entry.name.startsWith("__carousel_templates__/")) continue;
         const name = normalizePath(entry.name);
         if (
           !supported(name) ||
@@ -94,6 +113,7 @@ export async function expandFiles(
           const ext = name.split(".").at(-1)!.toLowerCase();
           items.push({
             path: name,
+            stableId: ids.get(name),
             blob: new Blob([bytes as Uint8Array<ArrayBuffer>], {
               type: types[ext],
             }),
@@ -267,7 +287,7 @@ export async function prepareAsset(
     const thumb = await toBlob(canvas);
     const category = path.split("/").slice(0, -1).join("/") || "미분류";
     const meta: AssetMeta = {
-      id: stableId ?? uid(),
+      id: stableId ?? source.stableId ?? uid(),
       name,
       type: types[ext],
       width,
@@ -312,6 +332,7 @@ export async function prepareBundledAssets(
     id: string;
     path: string;
     file: string;
+    pack?: string;
   }[];
   const missing = entries.filter(e => !existingIds.has(e.id));
   const results: (AssetPayload | undefined)[] = new Array(missing.length);
@@ -323,10 +344,10 @@ export async function prepareBundledAssets(
     while (cursor < missing.length) {
       const i = cursor++, entry = missing[i];
       try {
-        if (!/^[\w.-]+\.svg$/.test(entry.file)) throw new Error("Invalid bundled asset");
+        if (!/^[\w.-]+\.(svg|png|webp|jpe?g)$/i.test(entry.file)) throw new Error("Invalid bundled asset");
         const r = await fetch(new URL(entry.file, base));
         if (!r.ok) throw new Error("Asset load failed");
-        results[i] = await prepareAsset({ path: entry.path, blob: await r.blob() }, "Penpot · G01", entry.id);
+        results[i] = await prepareAsset({ path: entry.path, blob: await r.blob() }, entry.pack ?? "Penpot · G01", entry.id);
       } catch (e) {
         console.warn("Bundled Penpot asset skipped", entry.path, e);
         skipped++;

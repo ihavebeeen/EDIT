@@ -45,3 +45,7 @@ TEST_ENGINE=webkit PERF_OUTPUT=.test/webkit.json python tests/performance.py
 ```
 
 Set `BASELINE_URL` / `CANDIDATE_URL` if needed. Run sequentially without concurrent browser workloads. The test uses fresh browser profiles, a generated 30-slide/150-layer draft, a 36-frame drag workload, 6-slide PNG ZIP export, cache invalidation after edit, and decoded PNG pixel hashes. Actual output must remain correct. `performance-v2-results.json` contains the raw measurements from Chromium and Linux WPE WebKit using an iPhone 13 viewport/touch emulation; it is not a physical iPhone Safari benchmark. Timing and browser resource counts vary by machine.
+
+## v2.1 Penpot template regression
+
+`python tests/penpot_templates.py` opens a source Penpot deck, checks native text and source coordinates, verifies both new graphic categories, imports a synthetic matching private pack, verifies original image-slot rehydration and PNG pixels, and reloads to check persistence. No test fixture includes a third-party private image.

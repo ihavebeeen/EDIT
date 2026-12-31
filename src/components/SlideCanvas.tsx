@@ -721,9 +721,9 @@ function SlideCanvas({
             />
           ) : (
             <div className="layer-image-crop" style={{ opacity: l.opacity, transform: `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` }}>
-              <img
+              {urls[l.assetId] ? <img
                 draggable={false}
-                src={urls[l.assetId] || undefined}
+                src={urls[l.assetId]}
                 alt=""
                 style={{
                   objectFit: (l.crop ?? legacyCrop).fit,
@@ -739,7 +739,7 @@ function SlideCanvas({
                     (l.crop ?? legacyCrop).y +
                     "%",
                 }}
-              />
+              /> : <div className="missing-template-image"><span>이미지 등록 필요</span></div>}
             </div>
           )}
           {isSelected("layer", l.id) && !l.locked && (

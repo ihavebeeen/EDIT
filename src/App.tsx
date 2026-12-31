@@ -72,6 +72,8 @@ import SlideThumb from "./components/SlideThumb";
 import PhotoThumbnail from "./components/PhotoThumbnail";
 import { sameJson } from "./lib/jsonEqual";
 import AssetLibrary, { ShapeLibrary } from "./components/AssetLibrary";
+import TemplateLibrary from "./components/TemplateLibrary";
+import { loadPenpotTemplate, importPenpotTemplates, type TemplateInfo } from "./lib/penpotTemplates";
 import TextInspector from "./components/TextInspector";
 import RichTextInspector from "./components/RichTextInspector";
 import { resolvedFieldStyle, fieldNames } from "./lib/textStyle";
@@ -194,9 +196,10 @@ export default function App() {
     ),
     [catalog, setCatalog] = useState<AssetCatalog>({ version: 1, assets: [] }),
     [assetStatus, setAssetStatus] = useState(""),
+    [templateRevision, setTemplateRevision] = useState(0),
     [canvasOver, setCanvasOver] = useState(false),
     [storageBlocked, setStorageBlocked] = useState(false),
-    [modal, setModal] = useState<"script" | "drafts" | "export" | "ai" | null>(null),
+    [modal, setModal] = useState<"script" | "drafts" | "export" | "ai" | "templates" | null>(null),
     [script, setScript] = useState(""),
     [draftList, setDraftList] = useState<Draft[]>([]),
     [exportScale, setExportScale] = useState<1 | 2>(1),
@@ -549,6 +552,8 @@ export default function App() {
     setBusy("에셋 읽는 중");
     try {
       const { items, skipped } = await expandFiles(files, (m) => setBusy(m));
+      const installedTemplates=await importPenpotTemplates(files,setBusy);
+      if(installedTemplates)setTemplateRevision(v=>v+1);
       let failed = skipped;
       const pack =
         files.length === 1
@@ -565,7 +570,7 @@ export default function App() {
         }
       }
       if (!payloads.length) {
-        toast("등록 가능한 이미지가 없습니다. 기존 목록은 유지됩니다.");
+        toast(installedTemplates ? installedTemplates+"개 Penpot 템플릿 등록 완료" : "등록 가능한 이미지가 없습니다. 기존 목록은 유지됩니다.");
         return;
       }
       const next = cmd.importAssetPack(
@@ -575,6 +580,16 @@ export default function App() {
       );
       await db.commitAssetPack(next, payloads);
       setLibrary(next);
+      const live=draftRef.current;
+      if(live?.id===current.id) {
+        const relevant=new Set(live.media.map(m=>m.id));
+        const newUrls={...urlsRef.current};
+        let changed=false;
+        for(const p of payloads) if(relevant.has(p.meta.id)) {
+          newUrls[p.meta.id]=URL.createObjectURL(p.render); changed=true;
+        }
+        if(changed)changeUrls(newUrls);
+      }
       if (
         place &&
         draftRef.current?.id === current.id &&
@@ -604,6 +619,7 @@ export default function App() {
         payloads.length +
           "개 에셋 등록" +
           (place ? " 및 배치" : "") +
+          (installedTemplates ? " · 템플릿 "+installedTemplates+"개" : "")+
           (failed ? " · " + failed + "개 제외" : ""),
       );
     } catch (e) {
@@ -738,6 +754,20 @@ export default function App() {
       console.error(e);
       toast("이미지를 불러오지 못했습니다. 지원되는 이미지인지 확인해 주세요.");
     }
+  }
+  async function replaceLayerPhoto(file:File, target: {draftId:string;slideId:string;layerId:string}) {
+    if(!/\.(png|webp|jpe?g|avif|heic|heif)$/i.test(file.name)&&!file.type.startsWith("image/"))return toast("로컬 사진 파일을 선택해 주세요.");
+    if(/svg/i.test(file.type)||/\.svg$/i.test(file.name)) return toast("SVG 대신 PNG 또는 JPG를 선택하세요.");
+    try {
+      const {imageDimensions}=await import("./lib/imageDimensions");
+      const size=await imageDimensions(file),m:Media={id:uid(),name:file.name,type:file.type||"image/png",...size};
+      await db.saveBlob(m.id,file);
+      if(draftRef.current?.id!==target.draftId)return;
+      changeUrls({...urlsRef.current,[m.id]:URL.createObjectURL(file)});
+      mutate(d=>cmd.replaceImageLayer(d,target.slideId,target.layerId,m));
+      selectElement({kind:"layer",id:target.layerId});
+      toast("이미지를 교체했습니다.");
+    }catch(e){console.error(e);toast("이미지 교체에 실패했습니다.");}
   }
   function applyMedia(m: Media) {
     if (!slide) return;
@@ -933,6 +963,16 @@ export default function App() {
       toast("초안 목록을 불러올 수 없습니다.");
     }
   }
+  async function openPenpotDesign(info:TemplateInfo) {
+    setBusy("Penpot 템플릿 불러오는 중…");
+    try {
+      const next=await loadPenpotTemplate(info);
+      await switchDraft(next);
+      toast(info.count+"장 Penpot 템플릿을 열었습니다.");
+    } catch(e) {
+      console.error(e);toast("템플릿을 불러오지 못했습니다.");
+    } finally {setBusy("");}
+  }
   async function switchDraft(d: Draft) {
     try {
       clearTimeout(saveTimer.current);
@@ -1109,7 +1149,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v2.0</small>
+            <small>개인 캐러셀 작업실 · v2.1</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1282,6 +1322,7 @@ export default function App() {
                 ))}
               </div>
               <div className="left-bottom">
+                <button className="button secondary full template-open" onClick={()=>setModal("templates")}><LayoutTemplate size={17}/> Penpot 템플릿</button>
                 <button className="button add-slide" onClick={createSlide}>
                   <Plus size={17} /> 슬라이드 추가
                 </button>
@@ -1924,6 +1965,12 @@ export default function App() {
                       />
                     ) : (
                       <Section title="이미지 크롭">
+                        <label className="button secondary full template-photo-replace"><Upload size={16}/> 사진 바꾸기
+                          <input type="file" accept="image/png,image/webp,image/jpeg,image/avif,image/heic,image/heif" onChange={e=>{
+                            const file=e.target.files?.[0];e.target.value="";
+                            if(file)void replaceLayerPhoto(file,{draftId:draft.id,slideId:slide.id,layerId:selectedLayer.id});
+                          }}/>
+                        </label>
                         <div className="layer-tools">
                           <button className="button secondary" aria-pressed={!!selectedLayer.flipX} onClick={() => layerChange(selectedLayer.id, {flipX: !selectedLayer.flipX})}><FlipHorizontal2 size={15}/> 가로 반전</button>
                           <button className="button secondary" aria-pressed={!!selectedLayer.flipY} onClick={() => layerChange(selectedLayer.id, {flipY: !selectedLayer.flipY})}><FlipVertical2 size={15}/> 세로 반전</button>
@@ -2122,6 +2169,11 @@ export default function App() {
           </div>
         </Modal>
       )}
+      {modal === "templates" && (
+        <Modal title="Penpot 디자인 템플릿" onClose={closeModal} wide>
+          <TemplateLibrary onOpen={openPenpotDesign} availableIds={new Set(catalog.assets.map(a=>a.id))} revision={templateRevision} onImport={files=>registerAssets(files,"append")}/>
+        </Modal>
+      )}
       {modal === "drafts" && (
         <Modal title="내 초안" onClose={closeModal} wide>
           <p className="modal-desc">이 브라우저에 저장된 초안을 관리합니다.</p>
@@ -2131,6 +2183,7 @@ export default function App() {
           >
             <Plus size={17} /> 새 초안 만들기
           </button>
+          <button className="button secondary full template-open" onClick={()=>setModal("templates")}><LayoutTemplate size={17}/> Penpot 템플릿에서 시작</button>
           <div className="draft-list">
             {draftList.map((d) => (
               <div key={d.id} className="draft-row">

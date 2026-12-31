@@ -402,3 +402,10 @@ export function placeAsset(
     },
   );
 }
+
+// Preserve the template photo frame and replace only its local image reference.
+export const replaceImageLayer = (d: Draft, slideId: string, layerId: string, media: Media): Draft =>
+  change(addMedia(d,[media]),slideId,s=>({...s,floating:s.floating.map(l=>
+    l.id===layerId&&isImageLayer(l)&&!l.locked&&!l.hidden
+      ? {...l,assetId:media.id,crop:{...defaultCrop}} : l
+  )}));
