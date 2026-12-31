@@ -24,9 +24,11 @@ import {
   isImageLayer,
   type TextStyle,
   type TextLayer,
+  type TextMarkPatch,
   type AlignTarget,
 } from "../types/schema";
 import { fitShape, shapeDefaults } from "../lib/shapeGeometry";
+import { formatRange, rebaseMarks } from "../lib/richText";
 const rounded = (n: number) => Math.round(n);
 const change = (d: Draft, id: string, fn: (s: Slide) => Slide): Draft => ({
   ...d,
@@ -76,7 +78,14 @@ export const updateSlideContent = (
   d: Draft,
   id: string,
   patch: Partial<Slide["content"]>,
-) => change(d, id, (s) => ({ ...s, content: { ...s.content, ...patch } }));
+) => change(d, id, (s) => {
+  const fieldMarks = { ...s.fieldMarks };
+  for (const field of Object.keys(patch) as Field[]) {
+    if (patch[field] !== undefined && fieldMarks[field]?.length)
+      fieldMarks[field] = rebaseMarks(s.content[field], patch[field]!, fieldMarks[field]);
+  }
+  return { ...s, content: { ...s.content, ...patch }, fieldMarks };
+});
 export const applyLayoutPreset = (d: Draft, id: string, layout: Layout) =>
   change(d, id, (s) => ({ ...s, layout }));
 export const updateSlideStyle = (
@@ -90,6 +99,7 @@ export const resetSlideStyle = (d: Draft, id: string) =>
     style: { ...defaultStyle },
     offsets: blankSlide().offsets,
     fieldStyles: {},
+    fieldMarks: {},
   }));
 export const setElementOffset = (
   d: Draft,
@@ -174,13 +184,20 @@ export const setLayerFlags = (d: Draft, id: string, layerId: string, patch: Pick
 export const addTextLayer = (d: Draft, id: string, layerId = uid()): Draft => {
   const slide = d.slides.find(s => s.id === id);
   if (!slide) return d;
-  const layer: TextLayer = { id: layerId, kind: "text", text: "텍스트 입력", textStyle: { ...baseTextStyle, color: slide.style.color },
+  const layer: TextLayer = { id: layerId, kind: "text", text: "텍스트 입력", autoFit: true, textStyle: { ...baseTextStyle, color: slide.style.color },
     width: 600, height: 150, x: 240, y: Math.round((d.height - 150) / 2), rotation: 0, opacity: 1 };
   return addFloatingElement(d, id, layer);
 };
 export const updateTextLayer = (d: Draft, id: string, layerId: string, text?: string, patch?: Partial<TextStyle>): Draft =>
   change(d, id, s => ({ ...s, floating: s.floating.map(l => l.kind === "text" && l.id === layerId && !l.locked && !l.hidden
-    ? { ...l, text: text ?? l.text, textStyle: { ...l.textStyle, ...patch } } : l) }));
+    ? { ...l, text: text ?? l.text, marks: text === undefined ? l.marks : rebaseMarks(l.text, text, l.marks), textStyle: { ...l.textStyle, ...patch } } : l) }));
+export const formatFieldText = (d: Draft, id: string, field: Field, start: number, end: number, patch: TextMarkPatch) =>
+  change(d, id, s => ({ ...s, fieldMarks: { ...s.fieldMarks, [field]: formatRange(s.content[field], s.fieldMarks?.[field], start, end, patch) } }));
+export const formatTextLayer = (d: Draft, id: string, layerId: string, start: number, end: number, patch: TextMarkPatch) =>
+  change(d, id, s => ({ ...s, floating: s.floating.map(l => l.kind === "text" && l.id === layerId && !l.locked && !l.hidden
+    ? { ...l, marks: formatRange(l.text, l.marks, start, end, patch) } : l) }));
+export const setTextAutoFit = (d: Draft, id: string, layerId: string, autoFit: boolean) =>
+  change(d, id, s => ({ ...s, floating: s.floating.map(l => l.kind === "text" && l.id === layerId && !l.locked && !l.hidden ? { ...l, autoFit } : l) }));
 export const updateFieldStyle = (d: Draft, id: string, field: Field, patch: Partial<TextStyle> | null): Draft =>
   change(d, id, s => ({ ...s, fieldStyles: { ...s.fieldStyles, [field]: patch === null ? undefined : { ...s.fieldStyles?.[field], ...patch } } }));
 export const pasteLayer = (d: Draft, id: string, layer: FloatingElement, newId: string, media?: Media): Draft =>

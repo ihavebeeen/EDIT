@@ -1927,3 +1927,11 @@ textarea {
 .layer-add-row .button { font-size: var(--text-xs); padding: var(--space-2); }
 .text-format-buttons { margin-bottom: 0; }
 .photo-image-flip { position: absolute; inset: 0; pointer-events: none; }
+
+/* v1.3: range formatting and box fit */
+.rich-selection { font-size: var(--text-xs); color: var(--brand); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-2); margin: var(--space-2) 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rich-format-row { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: var(--space-2); margin: var(--space-2) 0; }
+.rich-format-row .button { font-size: var(--text-xs); padding: var(--space-2) var(--space-1); min-width: 0; }
+.rich-format-row .color-row { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.rich-reset, .auto-fit-toggle { width: 100%; font-size: var(--text-xs); }
+.auto-fit-toggle[aria-pressed="true"] { background: var(--surface); border-color: var(--brand); color: var(--brand); }

@@ -56,7 +56,7 @@ import type {
   ShapeKind,
   SlideStyle,
   Field,
-  FloatingElement, AlignTarget,
+  FloatingElement, AlignTarget, TextRange, TextMarkPatch,
 } from "./types/schema";
 import { blankSlide, newDraft, uid, legacyCrop, isImageLayer } from "./types/schema";
 import * as cmd from "./store/commands";
@@ -66,6 +66,7 @@ const fileName = (i: number) => String(i + 1).padStart(2, "0") + ".png";
 import SlideCanvas from "./components/SlideCanvas";
 import AssetLibrary, { ShapeLibrary } from "./components/AssetLibrary";
 import TextInspector from "./components/TextInspector";
+import RichTextInspector from "./components/RichTextInspector";
 import { resolvedFieldStyle, fieldNames } from "./lib/textStyle";
 import ShapeInspector from "./components/ShapeInspector";
 import { shapeNames } from "./lib/shapeGeometry";
@@ -213,6 +214,8 @@ export default function App() {
     [dragOver, setDragOver] = useState(false),
     [scale, setScale] = useState(0.4),
     [zoom, setZoom] = useState(100);
+  const [richSelection, setRichSelection] = useState<{ draftId: string; slideId: string; kind: "field" | "layer"; id: string; range: TextRange } | null>(null);
+  const [fitResult, setFitResult] = useState<{ id: string; size: number; overflow: boolean } | null>(null);
   const [hasCopiedLayer, setHasCopiedLayer] = useState(false);
   const copiedLayer = useRef<CopiedLayer | null>(null);
   const [history, setHistory] = useState({ undo: 0, redo: 0 }),
@@ -275,6 +278,7 @@ export default function App() {
     install(cmd.stamp(next));
     setStatus("dirty");
     setSelection(null);
+    setRichSelection(null);
     updateHist();
   }
   function toast(text: string) {
@@ -301,6 +305,7 @@ export default function App() {
     install(d);
     setSelectedId(d.slides[0]?.id ?? "");
     setSelection(null);
+    setRichSelection(null);
     setLeftTab("slides");
     setRightTab("design");
     setStatus("saved");
@@ -406,6 +411,7 @@ export default function App() {
     if (draft && !draft.slides.some((s) => s.id === selectedId)) {
       setSelectedId(draft.slides[0].id);
       setSelection(null);
+      setRichSelection(null);
     }
   }, [draft, selectedId]);
   useEffect(() => {
@@ -427,11 +433,28 @@ export default function App() {
     end();
     setSelectedId(id);
     setSelection(null);
+    setRichSelection(null);
   }
   function selectElement(s: Selection) {
+    setRichSelection(previous => previous && s && s.kind !== "photo" && s.kind === previous.kind && s.id === previous.id ? previous : null);
     setSelection(s);
     if (s?.kind === "layer") setRightTab("layers");
     if (s?.kind === "photo" || s?.kind === "field") setRightTab("design");
+  }
+  function rememberTextRange(target: { kind: "field" | "layer"; id: string }, range: TextRange) {
+    if (!draft || !slide) return;
+    setRichSelection({draftId: draft.id, slideId: slide.id, ...target, range});
+  }
+  function currentTextRange(kind: "field" | "layer", id: string) {
+    return richSelection?.draftId === draft?.id && richSelection?.slideId === slide?.id &&
+      richSelection?.kind === kind && richSelection.id === id ? richSelection.range : null;
+  }
+  function applyRichFormat(kind: "field" | "layer", id: string, text: string, patch: TextMarkPatch) {
+    const range = currentTextRange(kind, id);
+    if (!slide || !range || range.text !== text || range.end <= range.start) return;
+    end();
+    mutate(d => kind === "field" ? cmd.formatFieldText(d,slide.id,id as Field,range.start,range.end,patch) :
+      cmd.formatTextLayer(d,slide.id,id,range.start,range.end,patch));
   }
   function createSlide() {
     if (!slide) return;
@@ -818,6 +841,7 @@ export default function App() {
             : cmd.removeFloatingElement(d, slide.id, selection.id),
         );
         setSelection(null);
+        setRichSelection(null);
         return;
       }
       const directions: Record<string, [number, number]> = {
@@ -974,7 +998,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v1.2</small>
+            <small>개인 캐러셀 작업실 · v1.3</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1337,7 +1361,7 @@ export default function App() {
             }}
             onDrop={(e) => void dropOnCanvas(e)}
             onPointerDown={(e) => {
-              if (e.target === e.currentTarget) setSelection(null);
+              if (e.target === e.currentTarget) selectElement(null);
             }}
           >
             <div
@@ -1369,6 +1393,8 @@ export default function App() {
                         cmd.setElementOffset(d, slide.id, field, p),
                       ),
                     layer: (id, p) => layerChange(id, p),
+                    textRange: rememberTextRange,
+                    fitResult: (id, size, overflow) => setFitResult(prev => prev?.id === id && prev.size === size && prev.overflow === overflow ? prev : {id,size,overflow}),
                     textLayer: (id, text) => mutate(d => cmd.updateTextLayer(d, slide.id, id, text)),
                     photo: (x, y) => photoChange({ x, y }),
                   }}
@@ -1444,6 +1470,15 @@ export default function App() {
                     <RotateCcw size={17} />
                   </IconButton>
                 </div>
+                {selection?.kind === "field" && <RichTextInspector
+                  key={slide.id + selection.id}
+                  text={slide.content[selection.id]} label="부분 서식 문구"
+                  range={currentTextRange("field", selection.id)}
+                  onRange={range => rememberTextRange(selection,range)}
+                  onText={text => mutate(d => cmd.updateSlideContent(d,slide.id,{[selection.id]:text}))}
+                  onFormat={patch => applyRichFormat("field",selection.id,slide.content[selection.id],patch)}
+                  begin={begin} end={end}
+                />}
                 {selection?.kind === "field" && <TextInspector
                   title={fieldNames[selection.id] + " 개별 스타일"}
                   value={resolvedFieldStyle(slide, selection.id)}
@@ -1750,9 +1785,24 @@ export default function App() {
                       </div>
                     </Section>
                     {selectedLayer.kind === "text" ? <>
-                      <Section title="텍스트 내용">
-                        <label className="text-edit-row"><span>문구</span><textarea aria-label="자유 텍스트 문구" rows={3} value={selectedLayer.text} onFocus={begin} onBlur={end} onChange={e=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,e.target.value))}/></label>
-                        <p className="layer-control-note">캔버스에서 더블클릭해 직접 편집할 수 있습니다. 박스의 높이가 부족하면 텍스트가 잘릴 수 있습니다.</p>
+                      <RichTextInspector key={selectedLayer.id}
+                        text={selectedLayer.text} label="자유 텍스트 문구"
+                        range={currentTextRange("layer",selectedLayer.id)}
+                        onRange={range => rememberTextRange({kind:"layer",id:selectedLayer.id},range)}
+                        onText={text=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,text))}
+                        onFormat={patch=>applyRichFormat("layer",selectedLayer.id,selectedLayer.text,patch)}
+                        begin={begin} end={end}
+                      />
+                      <Section title="텍스트 박스">
+                        <button className="button secondary auto-fit-toggle" aria-pressed={!!selectedLayer.autoFit}
+                          onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}>
+                          텍스트 박스 자동 맞춤 · {selectedLayer.autoFit ? "켜짐" : "꺼짐"}
+                        </button>
+                        {fitResult?.id === selectedLayer.id && <p className="layer-control-note" aria-live="polite">
+                          실제 글자 크기: <strong>{fitResult.size}px</strong>{selectedLayer.autoFit ? " · 설정 크기는 최대값입니다." : ""}
+                          {fitResult.overflow && " · 박스 밖으로 넘치는 텍스트가 있습니다."}
+                        </p>}
+                        <p className="layer-control-note">캔버스에서 더블클릭해 직접 편집하거나 박스를 조절하세요.</p>
                       </Section>
                       <TextInspector title="텍스트 스타일" value={selectedLayer.textStyle} begin={begin} end={end}
                         onChange={patch=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,patch))}/>
@@ -1891,6 +1941,7 @@ export default function App() {
                                 ),
                           );
                           setSelection(null);
+        setRichSelection(null);
                         }}
                       >
                         <Trash2 size={16} /> 레이어 삭제

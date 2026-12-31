@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -14,8 +15,11 @@ import type {
   Slide,
   TextLayer,
   TextStyle,
+  TextMark,
+  TextRange,
 } from "../types/schema";
 import ShapeGraphic from "./ShapeGraphic";
+import { textRuns, rebaseMarks } from "../lib/richText";
 import { textCSS } from "../lib/textStyle";
 import { legacyCrop } from "../types/schema";
 import { Move, ImagePlus } from "lucide-react";
@@ -28,6 +32,8 @@ type Handlers = {
   offset: (field: Field, p: Point) => void;
   layer: (id: string, p: LayerPatch) => void;
   textLayer: (id: string, text: string) => void;
+  textRange: (target: Exclude<Selection, { kind: "photo" } | null>, range: TextRange) => void;
+  fitResult: (id: string, size: number, overflow: boolean) => void;
   photo: (x: number, y: number) => void;
 };
 type Props = {
@@ -44,6 +50,71 @@ type Guide = { axis: "x" | "y"; pos: number };
 type Bounds = { x: number; y: number; w: number; h: number };
 const clamp = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
+function paintText(el: HTMLElement, text: string, marks?: TextMark[]) {
+  el.replaceChildren(...textRuns(text, marks).map(run => {
+    if (!run.color && !run.fontWeight) return document.createTextNode(run.text);
+    const span = document.createElement("span");
+    span.textContent = run.text;
+    if (run.color) span.style.color = run.color;
+    if (run.fontWeight) span.style.fontWeight = String(run.fontWeight);
+    return span;
+  }));
+}
+function selectedRange(el: HTMLElement): TextRange | null {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null;
+  // Canonical text nodes preserve newlines. During browser-generated block edits,
+  // measure rendered prefixes to account for line breaks as well.
+  function offset(node: Node, n: number) {
+    const prefix = document.createRange();
+    prefix.selectNodeContents(el);
+    prefix.setEnd(node, n);
+    if (el.querySelector("div,br,p")) {
+      const scratch = document.createElement("div");
+      scratch.style.cssText = "position:fixed;left:-99999px;white-space:pre-wrap;visibility:hidden";
+      scratch.append(prefix.cloneContents());
+      document.body.append(scratch);
+      const length = scratch.innerText.length;
+      scratch.remove();
+      return length;
+    }
+    return prefix.toString().length;
+  }
+  return { start: offset(range.startContainer, range.startOffset), end: offset(range.endContainer, range.endOffset), text: el.innerText.replace(/\r/g,"") };
+}
+function useTextPaint(text: string, marks: TextMark[] | undefined, editable: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const composing = useRef(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el) paintText(el, text, marks);
+  }, [text, marks, editable]);
+  return { ref, composing };
+}
+function fitText(el: HTMLElement, cap: number, enabled: boolean) {
+  cap = Math.max(1, Math.round(cap));
+  const set = (size: number) => { el.style.fontSize = size + "px"; };
+  const fits = () => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth;
+  set(cap);
+  let size = cap;
+  if (enabled && !fits()) {
+    let lo = 1, hi = cap - 1;
+    size = 1;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      set(mid);
+      if (fits()) { size = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    set(size);
+  }
+  const overflow = !fits();
+  el.dataset.effectiveFontSize = String(size);
+  el.dataset.textOverflow = String(overflow);
+  return { size, overflow };
+}
 function TextField({
   field,
   text,
@@ -54,6 +125,7 @@ function TextField({
   onMove,
   list,
   typography,
+  marks,
 }: {
   field: Field;
   text: string;
@@ -64,14 +136,15 @@ function TextField({
   onMove: (e: ReactPointerEvent, field: Field) => void;
   list?: boolean;
   typography?: Partial<TextStyle>;
+  marks?: TextMark[];
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (el && document.activeElement !== el && el.textContent !== text)
-      el.textContent = text;
-  }, [text]);
   const editable = interactive && !!handlers;
+  const { ref, composing } = useTextPaint(text, marks, editable);
+  const remember = () => {
+    const range = ref.current && selectedRange(ref.current);
+    if (range) handlers?.textRange({ kind: "field", id: field }, range);
+  };
+  const input = (el: HTMLElement) => handlers?.field(field, el.innerText.replace(/\r/g, ""));
   // Read-only and interactive modes have identical element structure and dimensions.
   return (
     <div
@@ -122,19 +195,18 @@ function TextField({
           }
         }}
         onBlur={() => {
-          if (editable) {
-            if (ref.current)
-              ref.current.textContent = ref.current.innerText.replace(
-                /\r/g,
-                "",
-              );
+          if (editable && ref.current) {
+            const next = ref.current.innerText.replace(/\r/g, "");
+            if (next !== text) input(ref.current);
+            paintText(ref.current, next, rebaseMarks(text, next, marks));
             handlers.end();
           }
         }}
-        onInput={(e) =>
-          editable &&
-          handlers.field(field, e.currentTarget.innerText.replace(/\r/g, ""))
-        }
+        onInput={e => { if (editable && !composing.current) input(e.currentTarget); }}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={e => { composing.current = false; if (editable) input(e.currentTarget); }}
+        onMouseUp={editable ? remember : undefined}
+        onKeyUp={editable ? remember : undefined}
         onPaste={(e) => {
           if (editable) {
             e.preventDefault();
@@ -148,9 +220,7 @@ function TextField({
         onKeyDown={(e) => {
           if (editable) e.stopPropagation();
         }}
-      >
-        {editable ? undefined : text}
-      </div>
+      />
       {editable && selected && (
         <button
           className="flow-move"
@@ -168,18 +238,30 @@ function TextField({
 function FreeText({ layer, interactive, selected, handlers }: {
   layer: TextLayer; interactive: boolean; selected: boolean; handlers?: Handlers;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const editable = interactive && selected && !layer.locked && editing;
-  useEffect(() => {
-    const el = ref.current;
-    if (el && document.activeElement !== el && el.textContent !== layer.text)
-      el.textContent = layer.text;
-  }, [layer.text, editable]);
-  useEffect(() => {
-    if (editable) ref.current?.focus();
-  }, [editable]);
+  const { ref, composing } = useTextPaint(layer.text, layer.marks, editable);
+  const report = useRef(handlers?.fitResult);
+  report.current = handlers?.fitResult;
+  useLayoutEffect(() => {
+    let cancelled = false;
+    const measure = () => {
+      if (!ref.current || cancelled) return;
+      const {size, overflow} = fitText(ref.current, layer.textStyle.fontSize, !!layer.autoFit);
+      if (interactive && selected) report.current?.(layer.id, size, overflow);
+    };
+    measure();
+    // Fonts can finish loading after the first DOM measurement.
+    void document.fonts.ready.then(measure);
+    return () => { cancelled = true; };
+  }, [layer.text, layer.marks, layer.width, layer.height, layer.textStyle, layer.autoFit, editable, selected, interactive, layer.id]);
+  useEffect(() => { if (editable) ref.current?.focus(); }, [editable]);
   useEffect(() => { if (!selected || layer.locked) setEditing(false); }, [selected, layer.locked]);
+  const remember = () => {
+    const range = ref.current && selectedRange(ref.current);
+    if (range) handlers?.textRange({ kind: "layer", id: layer.id }, range);
+  };
+  const input = (el: HTMLElement) => handlers?.textLayer(layer.id, el.innerText.replace(/\r/g, ""));
   return <div
     ref={ref}
     className={"free-text-content" + (editable ? " editing" : "")}
@@ -197,15 +279,19 @@ function FreeText({ layer, interactive, selected, handlers }: {
     onBlur={editable ? () => {
       if (ref.current) {
         const text = ref.current.innerText.replace(/\r/g, "");
-        handlers?.textLayer(layer.id, text);
-        ref.current.textContent = text;
+        if (text !== layer.text) input(ref.current);
+        paintText(ref.current, text, rebaseMarks(layer.text, text, layer.marks));
       }
       handlers?.end(); setEditing(false);
     } : undefined}
-    onInput={editable ? e => handlers?.textLayer(layer.id, e.currentTarget.innerText.replace(/\r/g, "")) : undefined}
+    onInput={editable ? e => { if (!composing.current) input(e.currentTarget); } : undefined}
+    onCompositionStart={() => { composing.current = true; }}
+    onCompositionEnd={e => { composing.current = false; if (editable) input(e.currentTarget); }}
+    onMouseUp={editable ? remember : undefined}
+    onKeyUp={editable ? remember : undefined}
     onKeyDown={editable ? e => { e.stopPropagation(); if (e.key === "Escape") e.currentTarget.blur(); } : undefined}
     onPaste={editable ? e => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); } : undefined}
-  >{interactive ? undefined : layer.text}</div>;
+  />;
 }
 export default function SlideCanvas({
   slide,
@@ -438,6 +524,7 @@ export default function SlideCanvas({
       onMove={moveField}
       list={layout === "list" && id === "body"}
       typography={slide.fieldStyles?.[id]}
+      marks={slide.fieldMarks?.[id]}
     />
   );
   const hasSlot = [

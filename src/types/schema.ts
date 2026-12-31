@@ -89,10 +89,15 @@ export type TextStyle = {
   italic: boolean;
   underline: boolean;
 };
+export type TextMark = { start: number; end: number; color?: string; fontWeight?: number };
+export type TextMarkPatch = { color?: string | null; fontWeight?: number | null };
+export type TextRange = { start: number; end: number; text: string };
 export type TextLayer = LayerGeometry & {
   kind: "text";
   text: string;
   textStyle: TextStyle;
+  marks?: TextMark[];
+  autoFit?: boolean;
   assetId?: never;
   crop?: never;
 };
@@ -136,6 +141,7 @@ export interface Slide {
   content: Record<Field, string>;
   style: SlideStyle;
   offsets: Record<Field, Point>;
+  fieldMarks?: Partial<Record<Field, TextMark[]>>;
   fieldStyles?: Partial<Record<Field, Partial<TextStyle>>>;
   photo: Photo;
   floating: FloatingElement[];
