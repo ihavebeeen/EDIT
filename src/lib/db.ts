@@ -67,7 +67,7 @@ async function operation<T>(
     const tx = d.transaction(store, mode),
       r = action(tx.objectStore(store));
     tx.oncomplete = () => resolve(r.result);
-    tx.onabort = () => reject(r.error || tx.error);
+    tx.onabort = tx.onerror = () => reject(tx.error || r.error);
   });
 }
 export const listDrafts = async () =>
@@ -81,7 +81,10 @@ export const deleteDraft = (id: string) =>
 // Some WebKit storage configurations cannot persist a Blob/File directly.
 // Preserve bytes + MIME in the same binary store only as a fallback; always expose Blob.
 type StoredBlob = Blob | { bytes: ArrayBuffer; mime: string };
-let useByteRecords = false;
+// iOS WebKit may stall while preparing File/Blob writes. Use lossless byte-backed
+// records proactively there, rather than starting a transaction that may not settle.
+let useByteRecords = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const asBytes = async (blob: Blob): Promise<StoredBlob> => ({ bytes: await blob.arrayBuffer(), mime: blob.type });
 const fromStored = (value: StoredBlob | undefined): Blob | undefined =>
   value instanceof Blob ? value : value ? new Blob([value.bytes], { type: value.mime }) : undefined;
@@ -120,7 +123,7 @@ async function storeAssetPack(catalog: AssetCatalog, payloads: StoredAssetPayloa
       thumbs = tx.objectStore("assetThumbs");
     let requestError: DOMException | null = null;
     tx.oncomplete = () => resolve();
-    tx.onerror = (event) => { requestError = (event.target as IDBRequest).error ?? null; };
+    tx.onerror = (event) => { requestError = (event.target as IDBRequest).error ?? null; reject(requestError ?? tx.error); };
     tx.onabort = () => reject(requestError ?? tx.error);
     try {
       catalog.assets.forEach(a => meta.put(a));
