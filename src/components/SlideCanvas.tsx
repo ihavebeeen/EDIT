@@ -1,0 +1,560 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import type {
+  Field,
+  FloatingElement,
+  Point,
+  Selection,
+  Slide,
+} from "../types/schema";
+import { Move, ImagePlus } from "lucide-react";
+
+type Handlers = {
+  select: (s: Selection) => void;
+  begin: () => void;
+  end: () => void;
+  field: (field: Field, text: string) => void;
+  offset: (field: Field, p: Point) => void;
+  layer: (id: string, p: Partial<FloatingElement>) => void;
+  photo: (x: number, y: number) => void;
+};
+type Props = {
+  slide: Slide;
+  height: number;
+  urls: Record<string, string>;
+  scale?: number;
+  interactive?: boolean;
+  guides?: boolean;
+  selection?: Selection;
+  handlers?: Handlers;
+};
+type Guide = { axis: "x" | "y"; pos: number };
+type Bounds = { x: number; y: number; w: number; h: number };
+const clamp = (n: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, n));
+function TextField({
+  field,
+  text,
+  offset,
+  interactive,
+  selected,
+  handlers,
+  onMove,
+  list,
+}: {
+  field: Field;
+  text: string;
+  offset: Point;
+  interactive: boolean;
+  selected: boolean;
+  handlers?: Handlers;
+  onMove: (e: ReactPointerEvent, field: Field) => void;
+  list?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el && el.textContent !== text)
+      el.textContent = text;
+  }, [text]);
+  const editable = interactive && !!handlers;
+  // Read-only and interactive modes have identical element structure and dimensions.
+  return (
+    <div
+      className={
+        "flow-field field-" +
+        field +
+        (list ? " field-list" : "") +
+        (selected ? " element-selected" : "") +
+        (!text ? " field-empty" : "")
+      }
+      data-element={field}
+      style={{ transform: "translate(" + offset.x + "px," + offset.y + "px)" }}
+      onPointerDown={(e) => {
+        if (editable) {
+          e.stopPropagation();
+          handlers.select({ kind: "field", id: field });
+          if (e.target === e.currentTarget) onMove(e, field);
+        }
+      }}
+      onDoubleClick={(e) => {
+        if (editable) {
+          e.stopPropagation();
+          handlers.begin();
+          handlers.offset(field, { x: 0, y: 0 });
+          handlers.end();
+        }
+      }}
+    >
+      <div
+        ref={ref}
+        className="field-text"
+        contentEditable={editable ? "plaintext-only" : false}
+        suppressContentEditableWarning
+        spellCheck={false}
+        data-placeholder={
+          field === "title"
+            ? "제목"
+            : field === "body"
+              ? "본문"
+              : field === "subtitle"
+                ? "소제목"
+                : "키워드"
+        }
+        onFocus={() => {
+          if (editable) {
+            handlers.select({ kind: "field", id: field });
+            handlers.begin();
+          }
+        }}
+        onBlur={() => {
+          if (editable) {
+            if (ref.current)
+              ref.current.textContent = ref.current.innerText.replace(
+                /\r/g,
+                "",
+              );
+            handlers.end();
+          }
+        }}
+        onInput={(e) =>
+          editable &&
+          handlers.field(field, e.currentTarget.innerText.replace(/\r/g, ""))
+        }
+        onPaste={(e) => {
+          if (editable) {
+            e.preventDefault();
+            document.execCommand(
+              "insertText",
+              false,
+              e.clipboardData.getData("text/plain"),
+            );
+          }
+        }}
+        onKeyDown={(e) => {
+          if (editable) e.stopPropagation();
+        }}
+      >
+        {editable ? undefined : text}
+      </div>
+      {editable && selected && (
+        <button
+          className="flow-move"
+          aria-label="텍스트 이동"
+          title="드래그하여 이동 · 더블클릭 초기화"
+          contentEditable={false}
+          onPointerDown={(e) => onMove(e, field)}
+        >
+          <Move size={28} />
+        </button>
+      )}
+    </div>
+  );
+}
+export default function SlideCanvas({
+  slide,
+  height,
+  urls,
+  scale = 1,
+  interactive = false,
+  guides = false,
+  selection = null,
+  handlers,
+}: Props) {
+  const root = useRef<HTMLDivElement>(null);
+  const [snapGuides, setSnapGuides] = useState<Guide[]>([]);
+  const { style, layout } = slide;
+  const isSelected = (kind: "field" | "layer", id: string) =>
+    interactive && selection?.kind === kind && selection.id === id;
+  const getBounds = (el: Element): Bounds => {
+    const r = el.getBoundingClientRect(),
+      base = root.current!.getBoundingClientRect();
+    return {
+      x: (r.left - base.left) / scale,
+      y: (r.top - base.top) / scale,
+      w: r.width / scale,
+      h: r.height / scale,
+    };
+  };
+  function targets(id: string) {
+    const x = [60, 540, 1020],
+      y = [75, height / 2, height - 75];
+    root.current?.querySelectorAll("[data-element]").forEach((el) => {
+      if (
+        el.getAttribute("data-element") === id ||
+        el.classList.contains("field-empty")
+      )
+        return;
+      const b = getBounds(el);
+      x.push(b.x, b.x + b.w / 2, b.x + b.w);
+      y.push(b.y, b.y + b.h / 2, b.y + b.h);
+    });
+    return { x, y };
+  }
+  function snap(
+    b: Bounds,
+    dx: number,
+    dy: number,
+    t: { x: number[]; y: number[] },
+    alt: boolean,
+  ) {
+    if (alt) {
+      setSnapGuides([]);
+      return { dx, dy };
+    }
+    const found: Guide[] = [];
+    function axis(
+      start: number,
+      size: number,
+      delta: number,
+      values: number[],
+      a: "x" | "y",
+    ) {
+      let best = 6.001,
+        adjust = 0,
+        pos = 0;
+      for (const v of values)
+        for (const p of [start, start + size / 2, start + size]) {
+          const diff = v - (p + delta);
+          if (Math.abs(diff) < best) {
+            best = Math.abs(diff);
+            adjust = diff;
+            pos = v;
+          }
+        }
+      if (best <= 6) {
+        found.push({ axis: a, pos });
+        return delta + adjust;
+      }
+      return delta;
+    }
+    const result = {
+      dx: axis(b.x, b.w, dx, t.x, "x"),
+      dy: axis(b.y, b.h, dy, t.y, "y"),
+    };
+    setSnapGuides(found);
+    return result;
+  }
+  function drag(
+    e: ReactPointerEvent,
+    move: (dx: number, dy: number, ev: PointerEvent) => void,
+  ) {
+    if (!handlers || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (document.activeElement as HTMLElement)?.blur();
+    handlers.begin();
+    const sx = e.clientX,
+      sy = e.clientY;
+    const onMove = (ev: PointerEvent) =>
+      move((ev.clientX - sx) / scale, (ev.clientY - sy) / scale, ev);
+    const end = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      setSnapGuides([]);
+      handlers.end();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  }
+  function moveField(e: ReactPointerEvent, field: Field) {
+    if (!handlers) return;
+    const el = root.current!.querySelector('[data-element="' + field + '"]')!;
+    const b = getBounds(el),
+      t = targets(field),
+      p = slide.offsets[field];
+    handlers.select({ kind: "field", id: field });
+    drag(e, (dx, dy, ev) => {
+      const s = snap(b, dx, dy, t, ev.altKey);
+      handlers.offset(field, { x: p.x + s.dx, y: p.y + s.dy });
+    });
+  }
+  function moveLayer(e: ReactPointerEvent, l: FloatingElement) {
+    if (!handlers) return;
+    handlers.select({ kind: "layer", id: l.id });
+    const el = root.current!.querySelector('[data-element="' + l.id + '"]')!,
+      b = getBounds(el),
+      t = targets(l.id);
+    drag(e, (dx, dy, ev) => {
+      const s = snap(b, dx, dy, t, ev.altKey);
+      handlers.layer(l.id, { x: l.x + s.dx, y: l.y + s.dy });
+    });
+  }
+  function resize(
+    e: ReactPointerEvent,
+    l: FloatingElement,
+    sx: number,
+    sy: number,
+  ) {
+    if (!handlers) return;
+    const a = (l.rotation * Math.PI) / 180,
+      c = Math.cos(a),
+      s = Math.sin(a),
+      ratio = l.width / l.height;
+    const t = targets(l.id);
+    drag(e, (dx, dy, ev) => {
+      let localX = dx * c + dy * s,
+        localY = -dx * s + dy * c;
+      if (!ev.altKey && l.rotation % 360 === 0) {
+        const gx = l.x + (sx > 0 ? l.width : 0) + dx,
+          gy = l.y + (sy > 0 ? l.height : 0) + dy;
+        const xx = t.x.reduce(
+            (p, v) => (Math.abs(v - gx) < Math.abs(p - gx) ? v : p),
+            Infinity,
+          ),
+          yy = t.y.reduce(
+            (p, v) => (Math.abs(v - gy) < Math.abs(p - gy) ? v : p),
+            Infinity,
+          );
+        const gs: Guide[] = [];
+        if (Math.abs(xx - gx) <= 6) {
+          localX += xx - gx;
+          gs.push({ axis: "x", pos: xx });
+        }
+        if (Math.abs(yy - gy) <= 6) {
+          localY += yy - gy;
+          gs.push({ axis: "y", pos: yy });
+        }
+        setSnapGuides(gs);
+      } else setSnapGuides([]);
+      let w = Math.max(20, l.width + sx * localX),
+        h = Math.max(20, l.height + sy * localY);
+      if (ev.shiftKey) {
+        if (
+          Math.abs(w - l.width) / l.width >
+          Math.abs(h - l.height) / l.height
+        ) {
+          w = Math.max(20, 20 * ratio, w);
+          h = w / ratio;
+        } else {
+          h = Math.max(20, 20 / ratio, h);
+          w = h * ratio;
+        }
+      }
+      const cx = (sx * (w - l.width)) / 2,
+        cy = (sy * (h - l.height)) / 2;
+      handlers.layer(l.id, {
+        x: l.x + l.width / 2 + cx * c - cy * s - w / 2,
+        y: l.y + l.height / 2 + cx * s + cy * c - h / 2,
+        width: w,
+        height: h,
+      });
+    });
+  }
+  function rotate(e: ReactPointerEvent, l: FloatingElement) {
+    if (!handlers) return;
+    const r = root.current!.getBoundingClientRect(),
+      cx = r.left + (l.x + l.width / 2) * scale,
+      cy = r.top + (l.y + l.height / 2) * scale;
+    const start = Math.atan2(e.clientY - cy, e.clientX - cx);
+    drag(e, (_dx, _dy, ev) => {
+      const angle =
+        l.rotation +
+        ((Math.atan2(ev.clientY - cy, ev.clientX - cx) - start) * 180) /
+          Math.PI;
+      handlers.layer(l.id, {
+        rotation: ev.shiftKey ? Math.round(angle / 15) * 15 : angle,
+      });
+    });
+  }
+  function movePhoto(e: ReactPointerEvent) {
+    if (!handlers) return;
+    handlers.select({ kind: "photo" });
+    const b = getBounds(e.currentTarget);
+    drag(e, (dx, dy) =>
+      handlers.photo(
+        clamp(slide.photo.x - (dx / b.w) * 100, 0, 100),
+        clamp(slide.photo.y - (dy / b.h) * 100, 0, 100),
+      ),
+    );
+  }
+  const field = (id: Field) => (
+    <TextField
+      key={id + "-" + slide.id}
+      field={id}
+      text={slide.content[id]}
+      offset={slide.offsets[id]}
+      interactive={interactive}
+      selected={isSelected("field", id)}
+      handlers={handlers}
+      onMove={moveField}
+      list={layout === "list" && id === "body"}
+    />
+  );
+  const hasSlot = [
+    "split-top",
+    "split-bottom",
+    "split-left",
+    "split-right",
+    "full-bg",
+  ].includes(layout);
+  const photo = (
+    <div
+      className={
+        "photo-slot" +
+        (interactive && selection?.kind === "photo" ? " element-selected" : "")
+      }
+      data-element="photo"
+      onPointerDown={interactive ? movePhoto : undefined}
+    >
+      {slide.photo.assetId && urls[slide.photo.assetId] ? (
+        <img
+          draggable={false}
+          src={urls[slide.photo.assetId]}
+          alt=""
+          style={{
+            objectPosition: slide.photo.x + "% " + slide.photo.y + "%",
+            transform: "scale(" + slide.photo.zoom + ")",
+            transformOrigin: slide.photo.x + "% " + slide.photo.y + "%",
+          }}
+        />
+      ) : (
+        <div className="photo-placeholder">
+          <ImagePlus size={64} />
+          <span>사진을 추가하세요</span>
+        </div>
+      )}
+    </div>
+  );
+  return (
+    <div
+      ref={root}
+      className={
+        "slide-canvas layout-" + layout + (interactive ? " interactive" : "")
+      }
+      style={
+        {
+          width: 1080,
+          height,
+          background: style.background,
+          color: style.color,
+          "--slide-accent": style.accent,
+          "--slide-title": style.titleSize + "px",
+          "--slide-body": style.bodySize + "px",
+          "--slide-letter": style.letterSpacing + "px",
+          "--slide-line": style.lineHeight,
+          "--slide-px": style.paddingX + "px",
+          "--slide-py": style.paddingY + "px",
+          "--slide-align": style.align,
+        } as CSSProperties
+      }
+      onPointerDown={(e) => {
+        if (interactive && e.target === e.currentTarget) handlers?.select(null);
+      }}
+    >
+      {layout === "full-bg" && photo}
+      <div className="slide-inner">
+        {hasSlot &&
+          layout !== "full-bg" &&
+          ["split-top", "split-left"].includes(layout) &&
+          photo}
+        <div
+          className="slide-copy"
+          onPointerDown={(e) => {
+            if (interactive && e.target === e.currentTarget)
+              handlers?.select(null);
+          }}
+        >
+          <div className="slide-top">
+            {field("subtitle")}
+            <span className="slide-mark">
+              <i />
+              <i />
+              <i />
+            </span>
+          </div>
+          <div className="slide-main">
+            {layout === "quote" && <div className="quote-mark">“</div>}
+            {field("title")}
+            {field("body")}
+          </div>
+          <div className="slide-footer">
+            <div className="slide-rule" />
+            {field("keyword")}
+          </div>
+        </div>
+        {hasSlot &&
+          layout !== "full-bg" &&
+          ["split-bottom", "split-right"].includes(layout) &&
+          photo}
+      </div>
+      {slide.floating.map((l) => (
+        <div
+          key={l.id}
+          data-element={l.id}
+          className={
+            "floating-layer" +
+            (isSelected("layer", l.id) ? " element-selected" : "")
+          }
+          style={{
+            left: l.x,
+            top: l.y,
+            width: l.width,
+            height: l.height,
+            transform: "rotate(" + l.rotation + "deg)",
+          }}
+          onPointerDown={interactive ? (e) => moveLayer(e, l) : undefined}
+        >
+          <img
+            draggable={false}
+            src={urls[l.assetId] || undefined}
+            alt=""
+            style={{ opacity: l.opacity }}
+          />
+          {isSelected("layer", l.id) && (
+            <>
+              <div className="rotate-stem" />
+              <button
+                className="rotate-handle"
+                aria-label="회전"
+                onPointerDown={(e) => rotate(e, l)}
+              />
+              {([-1, 1] as const).flatMap((x) =>
+                ([-1, 1] as const).map((y) => (
+                  <button
+                    key={x + ":" + y}
+                    className={
+                      "resize-handle " +
+                      (x < 0 ? "left" : "right") +
+                      " " +
+                      (y < 0 ? "top" : "bottom")
+                    }
+                    aria-label="크기 조절"
+                    onPointerDown={(e) => resize(e, l, x, y)}
+                  />
+                )),
+              )}
+            </>
+          )}
+        </div>
+      ))}
+      {interactive && guides && (
+        <div className="canvas-guides">
+          <div className="safe-box" />
+          {height === 1350 && (
+            <>
+              <div className="crop-line left" />
+              <div className="crop-line right" />
+            </>
+          )}
+          <div className="icon-zone">아이콘 회피</div>
+        </div>
+      )}
+      {interactive &&
+        snapGuides.map((g, i) => (
+          <div
+            key={i}
+            className={"snap-guide " + g.axis}
+            style={g.axis === "x" ? { left: g.pos } : { top: g.pos }}
+          />
+        ))}
+    </div>
+  );
+}

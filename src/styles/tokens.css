@@ -1,0 +1,29 @@
+:root {
+  --brand: #405a37;
+  --brand-hover: #31482b;
+  --accent: #c9e99a;
+  --ink: #252922;
+  --muted: #777d73;
+  --line: #e6e7e1;
+  --panel: #fff;
+  --surface: #f5f5f1;
+  --workspace: #eaece6;
+  --danger: #bc4141;
+  --font: "Pretendard Variable", "Pretendard", sans-serif;
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 17px;
+  --text-xl: 22px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --radius: 9px;
+  --canvas-title: 104px;
+  --canvas-body: 45px;
+  --canvas-subtitle: 35px;
+  --canvas-keyword: 28px;
+}

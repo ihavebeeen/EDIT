@@ -1,0 +1,1563 @@
+import {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  type ReactNode,
+  type ChangeEvent,
+  type DragEvent,
+} from "react";
+import {
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CloudOff,
+  Copy,
+  Download,
+  FileText,
+  FolderOpen,
+  Grid2X2,
+  Image as ImageIcon,
+  Layers,
+  LayoutTemplate,
+  Plus,
+  Redo2,
+  RotateCcw,
+  Settings2,
+  Trash2,
+  Undo2,
+  Upload,
+  X,
+  GripVertical,
+  Menu,
+  Maximize,
+  CheckCircle2,
+  LoaderCircle,
+  FileImage,
+  Pencil,
+} from "lucide-react";
+import type {
+  Draft,
+  Slide,
+  Selection,
+  Media,
+  SlideStyle,
+  Field,
+} from "./types/schema";
+import { blankSlide, newDraft, uid } from "./types/schema";
+import * as cmd from "./store/commands";
+import * as db from "./lib/db";
+import { sampleDraft, parseScript } from "./lib/sample";
+const fileName = (i: number) => String(i + 1).padStart(2, "0") + ".png";
+import SlideCanvas from "./components/SlideCanvas";
+import {
+  LayoutPicker,
+  layoutNames,
+  Range,
+  Section,
+} from "./components/Controls";
+
+type Change = (d: Draft) => Draft;
+type SaveStatus = "loading" | "dirty" | "saving" | "saved" | "error";
+function IconButton({
+  title,
+  onClick,
+  children,
+  disabled = false,
+  active = false,
+}: {
+  title: string;
+  onClick?: () => void;
+  children: ReactNode;
+  disabled?: boolean;
+  active?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={"icon-button" + (active ? " active" : "")}
+      title={title}
+      aria-label={title}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+function Modal({
+  title,
+  children,
+  onClose,
+  wide = false,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+}) {
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", fn);
+    return () => window.removeEventListener("keydown", fn);
+  }, [onClose]);
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className={"modal" + (wide ? " modal-wide" : "")}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <IconButton title="닫기" onClick={onClose}>
+            <X size={20} />
+          </IconButton>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+function Thumb({
+  slide,
+  height,
+  urls,
+}: {
+  slide: Slide;
+  height: number;
+  urls: Record<string, string>;
+}) {
+  const scale = 76 / 1080;
+  return (
+    <div className="thumb-frame" style={{ width: 76, height: height * scale }}>
+      <div
+        style={{
+          transform: "scale(" + scale + ")",
+          transformOrigin: "top left",
+        }}
+      >
+        <SlideCanvas slide={slide} height={height} urls={urls} />
+      </div>
+    </div>
+  );
+}
+export default function App() {
+  const [draft, setDraft] = useState<Draft | null>(null),
+    draftRef = useRef<Draft | null>(null);
+  const [selectedId, setSelectedId] = useState(""),
+    [selection, setSelection] = useState<Selection>(null),
+    [urls, setUrls] = useState<Record<string, string>>({}),
+    urlsRef = useRef<Record<string, string>>({});
+  const [status, setStatus] = useState<SaveStatus>("loading"),
+    [message, setMessage] = useState(""),
+    [guides, setGuides] = useState(true),
+    [leftTab, setLeftTab] = useState<"slides" | "media">("slides"),
+    [rightTab, setRightTab] = useState<"design" | "layers">("design"),
+    [modal, setModal] = useState<"script" | "drafts" | "export" | null>(null),
+    [script, setScript] = useState(""),
+    [draftList, setDraftList] = useState<Draft[]>([]),
+    [exportScale, setExportScale] = useState<1 | 2>(1),
+    [busy, setBusy] = useState(""),
+    [dragOver, setDragOver] = useState(false),
+    [scale, setScale] = useState(0.4),
+    [zoom, setZoom] = useState(100);
+  const [history, setHistory] = useState({ undo: 0, redo: 0 }),
+    undo = useRef<Draft[]>([]),
+    redo = useRef<Draft[]>([]),
+    transaction = useRef<{ base: Draft; recorded: boolean } | null>(null),
+    saving = useRef(0),
+    active = useRef(true),
+    fileInput = useRef<HTMLInputElement>(null),
+    layerInput = useRef<HTMLInputElement>(null),
+    viewport = useRef<HTMLDivElement>(null),
+    dragged = useRef<number | null>(null),
+    saveTimer = useRef<number | undefined>(undefined);
+  const slide =
+    draft?.slides.find((s) => s.id === selectedId) ?? draft?.slides[0];
+  const index =
+    draft && slide ? draft.slides.findIndex((s) => s.id === slide.id) : 0;
+  const layers = slide?.floating ?? [];
+  function install(d: Draft) {
+    draftRef.current = d;
+    setDraft(d);
+  }
+  function updateHist() {
+    setHistory({ undo: undo.current.length, redo: redo.current.length });
+  }
+  const begin = () => {
+    if (!transaction.current && draftRef.current)
+      transaction.current = { base: draftRef.current, recorded: false };
+  };
+  const end = () => {
+    transaction.current = null;
+  };
+  function mutate(fn: Change) {
+    const old = draftRef.current;
+    if (!old) return;
+    const result = fn(old);
+    if (result === old || JSON.stringify(result) === JSON.stringify(old))
+      return;
+    const group = transaction.current;
+    if (!group || !group.recorded) {
+      undo.current = [...undo.current, group?.base ?? old].slice(-30);
+      redo.current = [];
+      if (group) group.recorded = true;
+      updateHist();
+    }
+    install(cmd.stamp(result));
+    setStatus("dirty");
+  }
+  function historyMove(back: boolean) {
+    end();
+    const from = back ? undo : redo,
+      to = back ? redo : undo,
+      old = draftRef.current;
+    if (!old || !from.current.length) return;
+    to.current = [...to.current, old].slice(-30);
+    const next = from.current.pop()!;
+    install(cmd.stamp(next));
+    setStatus("dirty");
+    setSelection(null);
+    updateHist();
+  }
+  function toast(text: string) {
+    setMessage(text);
+  }
+  useEffect(() => {
+    if (!message) return;
+    const t = setTimeout(() => setMessage(""), 3500);
+    return () => clearTimeout(t);
+  }, [message]);
+  function changeUrls(next: Record<string, string>) {
+    for (const u of Object.values(urlsRef.current))
+      if (u && !Object.values(next).includes(u)) URL.revokeObjectURL(u);
+    urlsRef.current = next;
+    setUrls(next);
+  }
+  async function openDraft(d: Draft) {
+    const next = await db.loadUrls(d);
+    changeUrls(next);
+    undo.current = [];
+    redo.current = [];
+    transaction.current = null;
+    updateHist();
+    install(d);
+    setSelectedId(d.slides[0]?.id ?? "");
+    setSelection(null);
+    setLeftTab("slides");
+    setRightTab("design");
+    setStatus("saved");
+    try {
+      localStorage.setItem("carousel-active", d.id);
+    } catch {}
+  }
+  useEffect(() => {
+    active.current = true;
+    (async () => {
+      try {
+        navigator.storage?.persist?.().catch(() => false);
+        const existing = await db.listDrafts();
+        const id = localStorage.getItem("carousel-active");
+        let d =
+          existing.find((x) => x.id === id) ??
+          existing.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        if (!d) {
+          d = sampleDraft();
+          await db.saveDraft(d);
+        }
+        if (active.current) await openDraft(d);
+      } catch (e) {
+        console.error(e);
+        const d = sampleDraft();
+        install(d);
+        setSelectedId(d.slides[0].id);
+        setStatus("error");
+        toast("로컬 저장소를 사용할 수 없습니다. 작업은 계속할 수 있습니다.");
+      }
+    })();
+    return () => {
+      active.current = false;
+      Object.values(urlsRef.current).forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, []);
+  async function saveNow(d: Draft) {
+    const seq = ++saving.current;
+    setStatus("saving");
+    try {
+      await db.saveDraft(d);
+      if (seq === saving.current && draftRef.current === d) setStatus("saved");
+    } catch (e) {
+      console.error(e);
+      if (seq === saving.current) {
+        setStatus("error");
+        toast("저장 실패: 브라우저 저장 공간을 확인해 주세요.");
+      }
+    }
+  }
+  useEffect(() => {
+    if (!draft) return;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => void saveNow(draft), 800);
+    return () => clearTimeout(saveTimer.current);
+  }, [draft]);
+  useEffect(() => {
+    const flush = () => {
+      if (document.visibilityState === "hidden" && draftRef.current)
+        void db.saveDraft(draftRef.current).catch(() => {});
+    };
+    document.addEventListener("visibilitychange", flush);
+    return () => document.removeEventListener("visibilitychange", flush);
+  }, []);
+  useEffect(() => {
+    if (draft && !draft.slides.some((s) => s.id === selectedId)) {
+      setSelectedId(draft.slides[0].id);
+      setSelection(null);
+    }
+  }, [draft, selectedId]);
+  useEffect(() => {
+    if (!viewport.current || !draft) return;
+    const element = viewport.current;
+    const resize = () => {
+      const w = element.clientWidth - 48,
+        h = element.clientHeight - 42;
+      setScale(
+        Math.max(0.08, Math.min(w / 1080, h / draft.height) * (zoom / 100)),
+      );
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
+    ro.observe(element);
+    return () => ro.disconnect();
+  }, [draft?.height, zoom, !!draft]);
+  function selectSlide(id: string) {
+    end();
+    setSelectedId(id);
+    setSelection(null);
+  }
+  function selectElement(s: Selection) {
+    setSelection(s);
+    if (s?.kind === "layer") setRightTab("layers");
+    if (s?.kind === "photo") setRightTab("design");
+  }
+  function createSlide() {
+    if (!slide) return;
+    const s = blankSlide();
+    mutate((d) => cmd.addSlide(d, slide.id, s));
+    selectSlide(s.id);
+  }
+  function duplicate(id: string) {
+    mutate((d) => cmd.duplicateSlide(d, id));
+    const d = draftRef.current!;
+    selectSlide(d.slides[d.slides.findIndex((s) => s.id === id) + 1].id);
+  }
+  function remove(id: string) {
+    const old = draftRef.current!;
+    if (old.slides.length === 1) {
+      toast("슬라이드는 최소 1장 필요합니다.");
+      return;
+    }
+    const i = old.slides.findIndex((s) => s.id === id);
+    mutate((d) => cmd.deleteSlide(d, id));
+    if (selectedId === id)
+      selectSlide(
+        draftRef.current!.slides[Math.min(i, old.slides.length - 2)].id,
+      );
+  }
+  function moveSlide(i: number, to: number) {
+    mutate((d) => cmd.reorderSlides(d, i, to));
+  }
+  async function addFiles(files: FileList | File[], asLayer = false) {
+    const current = draftRef.current,
+      slideId = slide?.id;
+    if (!current || !slideId || !files.length) return;
+    const accepted = Array.from(files).filter(
+      (f) => f.type.startsWith("image/") && !/svg/i.test(f.type),
+    );
+    if (!accepted.length) {
+      toast("PNG, JPG, WebP 등 로컬 이미지 파일을 선택하세요. (SVG 제외)");
+      return;
+    }
+    try {
+      const media: Media[] = [],
+        next = { ...urlsRef.current };
+      for (const file of accepted) {
+        const bitmap = await createImageBitmap(file);
+        const m = {
+          id: uid(),
+          name: file.name,
+          type: file.type,
+          width: bitmap.width,
+          height: bitmap.height,
+        };
+        bitmap.close();
+        await db.saveBlob(m.id, file);
+        next[m.id] = URL.createObjectURL(file);
+        media.push(m);
+      }
+      if (draftRef.current?.id !== current.id) {
+        for (const m of media) URL.revokeObjectURL(next[m.id]);
+        return;
+      }
+      changeUrls(next);
+      mutate((d) => cmd.addMedia(d, media));
+      if (asLayer) {
+        for (const m of media) addLayer(m, slideId);
+      } else {
+        setLeftTab("media");
+        toast(media.length + "개의 사진을 추가했습니다.");
+      }
+    } catch (e) {
+      console.error(e);
+      toast("이미지를 불러오지 못했습니다. 지원되는 이미지인지 확인해 주세요.");
+    }
+  }
+  function applyMedia(m: Media) {
+    if (!slide) return;
+    mutate((d) => {
+      const target = d.slides.find((s) => s.id === slide.id)!;
+      const hasSlot = [
+        "split-top",
+        "split-bottom",
+        "split-left",
+        "split-right",
+        "full-bg",
+      ].includes(target.layout);
+      return cmd.updatePhoto(
+        hasSlot ? d : cmd.applyLayoutPreset(d, slide.id, "split-top"),
+        slide.id,
+        { assetId: m.id, x: 50, y: 50, zoom: 1 },
+      );
+    });
+    selectElement({ kind: "photo" });
+  }
+  function addLayer(m: Media, target = slide?.id) {
+    if (!target) return;
+    const width = Math.min(420, m.width),
+      height = Math.max(20, Math.round((width * m.height) / m.width));
+    const h = Math.min(height, 500),
+      w = Math.round((width * h) / height),
+      id = uid();
+    mutate((d) =>
+      cmd.addFloatingElement(d, target, {
+        id,
+        assetId: m.id,
+        x: Math.round((1080 - w) / 2),
+        y: Math.round((d.height - h) / 2),
+        width: w,
+        height: h,
+        rotation: 0,
+        opacity: 1,
+      }),
+    );
+    selectElement({ kind: "layer", id });
+  }
+  function styleChange(patch: Partial<SlideStyle>) {
+    if (slide) mutate((d) => cmd.updateSlideStyle(d, slide.id, patch));
+  }
+  function layerChange(
+    id: string,
+    patch: Parameters<typeof cmd.updateFloatingElement>[3],
+  ) {
+    if (slide) mutate((d) => cmd.updateFloatingElement(d, slide.id, id, patch));
+  }
+  function photoChange(patch: Parameters<typeof cmd.updatePhoto>[2]) {
+    if (slide) mutate((d) => cmd.updatePhoto(d, slide.id, patch));
+  }
+  const selectedLayer =
+    selection?.kind === "layer"
+      ? layers.find((l) => l.id === selection.id)
+      : undefined;
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      const target = e.target as HTMLElement;
+      if (
+        target.isContentEditable ||
+        target.closest(
+          "input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]",
+        ) ||
+        modal ||
+        busy
+      )
+        return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (
+        ctrl &&
+        (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")
+      ) {
+        e.preventDefault();
+        historyMove(e.key.toLowerCase() === "z" && !e.shiftKey);
+        return;
+      }
+      if (!slide || !selection) return;
+      if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        selection.kind === "layer"
+      ) {
+        e.preventDefault();
+        mutate((d) => cmd.removeFloatingElement(d, slide.id, selection.id));
+        setSelection(null);
+        return;
+      }
+      const directions: Record<string, [number, number]> = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      };
+      const dir = directions[e.key];
+      if (!dir) return;
+      e.preventDefault();
+      const n = e.shiftKey ? 10 : 1;
+      if (selection.kind === "field") {
+        const p = slide.offsets[selection.id];
+        mutate((d) =>
+          cmd.setElementOffset(d, slide.id, selection.id, {
+            x: p.x + dir[0] * n,
+            y: p.y + dir[1] * n,
+          }),
+        );
+      }
+      if (selection.kind === "layer" && selectedLayer)
+        layerChange(selectedLayer.id, {
+          x: selectedLayer.x + dir[0] * n,
+          y: selectedLayer.y + dir[1] * n,
+        });
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [draft, slide, selection, modal, busy, selectedLayer]);
+  async function showDrafts() {
+    try {
+      if (draftRef.current) await saveNow(draftRef.current);
+      setDraftList(
+        (await db.listDrafts()).sort((a, b) => b.updatedAt - a.updatedAt),
+      );
+      setModal("drafts");
+    } catch (e) {
+      toast("초안 목록을 불러올 수 없습니다.");
+    }
+  }
+  async function switchDraft(d: Draft) {
+    try {
+      clearTimeout(saveTimer.current);
+      if (draftRef.current && draftRef.current.id !== d.id)
+        await saveNow(draftRef.current);
+      await db.saveDraft(d);
+      await openDraft(d);
+      setModal(null);
+    } catch {
+      toast("초안을 열 수 없습니다.");
+    }
+  }
+  async function manageDraft(
+    action: "rename" | "duplicate" | "delete",
+    d: Draft,
+  ) {
+    try {
+      if (action === "rename") {
+        const name = prompt("초안 이름", d.name);
+        if (name === null) return;
+        const next = cmd.stamp(cmd.renameDraft(d, name));
+        await db.saveDraft(next);
+        if (d.id === draftRef.current?.id) install(next);
+      } else if (action === "duplicate") {
+        await db.saveDraft(cmd.duplicateDraft(d));
+      } else {
+        if (!confirm("이 초안을 삭제할까요?")) return;
+        clearTimeout(saveTimer.current);
+        await db.deleteDraft(d.id);
+        if (d.id === draftRef.current?.id) {
+          const remaining = (await db.listDrafts()).sort(
+            (a, b) => b.updatedAt - a.updatedAt,
+          );
+          const next = remaining[0] ?? newDraft();
+          await db.saveDraft(next);
+          await openDraft(next);
+        }
+      }
+      setDraftList(
+        (await db.listDrafts()).sort((a, b) => b.updatedAt - a.updatedAt),
+      );
+    } catch {
+      toast("초안 작업에 실패했습니다.");
+    }
+  }
+  async function runExport(all: boolean) {
+    if (!draft || !slide) return;
+    setModal(null);
+    setBusy(all ? "슬라이드 1 / " + draft.slides.length : "PNG 생성 중");
+    try {
+      const { captureSlide, download, exportAll } = await import(
+        "./lib/export"
+      );
+      if (all)
+        await exportAll(draft, urls, exportScale, (n) =>
+          setBusy("슬라이드 " + n + " / " + draft.slides.length),
+        );
+      else
+        download(
+          await captureSlide(slide, draft.height, urls, exportScale),
+          fileName(index),
+        );
+      toast("내보내기가 완료되었습니다.");
+    } catch (e) {
+      console.error(e);
+      toast(
+        "내보내기 실패: " +
+          (e instanceof Error ? e.message : "다시 시도해 주세요."),
+      );
+    } finally {
+      setBusy("");
+    }
+  }
+  const parsed = modal === "script" ? parseScript(script) : [];
+  const closeModal = useCallback(() => setModal(null), []);
+  if (!draft || !slide)
+    return (
+      <div className="loading-screen">
+        <LoaderCircle className="spin" /> 작업실을 준비하는 중...
+      </div>
+    );
+  const rang = (
+    label: string,
+    key: keyof SlideStyle,
+    min: number,
+    max: number,
+    step = 1,
+    unit = "px",
+  ) => (
+    <Range
+      label={label}
+      value={slide.style[key] as number}
+      min={min}
+      max={max}
+      step={step}
+      unit={unit}
+      onChange={(v) => styleChange({ [key]: v })}
+      begin={begin}
+      end={end}
+    />
+  );
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-logo">
+            <Layers size={22} strokeWidth={2.3} />
+          </div>
+          <div>
+            <strong>
+              Carousel<span> Studio</span>
+            </strong>
+            <small>개인 캐러셀 작업실</small>
+          </div>
+        </div>
+        <div className="header-sep" />
+        <button className="draft-title" onClick={showDrafts}>
+          <FolderOpen size={17} />
+          <span>{draft.name}</span>
+          <ChevronDown size={14} />
+        </button>
+        <span className={"save-status " + status}>
+          {status === "saved" ? (
+            <CheckCircle2 size={14} />
+          ) : status === "error" ? (
+            <CloudOff size={14} />
+          ) : (
+            <span className="status-dot" />
+          )}
+          {
+            {
+              saved: "저장 완료",
+              dirty: "저장 대기",
+              saving: "저장 중",
+              loading: "불러오는 중",
+              error: "저장 실패",
+            }[status]
+          }
+        </span>
+        <div className="top-spacer" />
+        <div className="history-tools">
+          <IconButton
+            title="실행 취소 (Ctrl+Z)"
+            disabled={!history.undo}
+            onClick={() => historyMove(true)}
+          >
+            <Undo2 size={19} />
+          </IconButton>
+          <IconButton
+            title="다시 실행 (Ctrl+Shift+Z)"
+            disabled={!history.redo}
+            onClick={() => historyMove(false)}
+          >
+            <Redo2 size={19} />
+          </IconButton>
+        </div>
+        <button
+          className="button secondary"
+          onClick={() => {
+            setScript("");
+            setModal("script");
+          }}
+        >
+          <FileText size={16} /> 대본 입력
+        </button>
+        <button
+          className="button primary"
+          disabled={!!busy}
+          onClick={() => setModal("export")}
+        >
+          <Download size={17} /> 내보내기 <ChevronDown size={14} />
+        </button>
+      </header>
+      <div className="editor-grid">
+        <aside className="left-panel">
+          <div className="panel-tabs">
+            <button
+              className={leftTab === "slides" ? "current" : ""}
+              onClick={() => setLeftTab("slides")}
+            >
+              <Grid2X2 size={16} /> 슬라이드{" "}
+              <span className="count">{draft.slides.length}</span>
+            </button>
+            <button
+              className={leftTab === "media" ? "current" : ""}
+              onClick={() => setLeftTab("media")}
+            >
+              <ImageIcon size={16} /> 미디어
+            </button>
+          </div>
+          {leftTab === "slides" ? (
+            <>
+              <div className="panel-intro">
+                <div>
+                  <h2>슬라이드</h2>
+                  <p>끌어서 순서 변경</p>
+                </div>
+                <IconButton title="슬라이드 추가" onClick={createSlide}>
+                  <Plus size={21} />
+                </IconButton>
+              </div>
+              <div className="slide-list">
+                {draft.slides.map((s, i) => (
+                  <div
+                    key={s.id}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={"슬라이드 " + (i + 1)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") selectSlide(s.id);
+                    }}
+                    className={
+                      "slide-item" + (s.id === slide.id ? " picked" : "")
+                    }
+                    onClick={() => selectSlide(s.id)}
+                    draggable
+                    onDragStart={(e) => {
+                      dragged.current = i;
+                      e.dataTransfer.setData("text/plain", String(i));
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (dragged.current !== null)
+                        moveSlide(dragged.current, i);
+                      dragged.current = null;
+                    }}
+                    onDragEnd={() => (dragged.current = null)}
+                  >
+                    <div className="slide-index">
+                      <GripVertical size={14} />
+                      <span>{String(i + 1).padStart(2, "0")}</span>
+                    </div>
+                    <Thumb slide={s} height={draft.height} urls={urls} />
+                    <div className="slide-info">
+                      <strong>{layoutNames[s.layout]}</strong>
+                      <span>
+                        {s.content.title.replace(/\n/g, " ") || "제목 없음"}
+                      </span>
+                      <div
+                        className="slide-actions"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <IconButton
+                          title="위로 이동"
+                          onClick={() => moveSlide(i, i - 1)}
+                          disabled={i === 0}
+                        >
+                          <ArrowUp size={13} />
+                        </IconButton>
+                        <IconButton
+                          title="아래로 이동"
+                          onClick={() => moveSlide(i, i + 1)}
+                          disabled={i === draft.slides.length - 1}
+                        >
+                          <ArrowDown size={13} />
+                        </IconButton>
+                        <IconButton
+                          title="복제"
+                          onClick={() => duplicate(s.id)}
+                        >
+                          <Copy size={13} />
+                        </IconButton>
+                        <IconButton
+                          title="삭제"
+                          onClick={() => remove(s.id)}
+                          disabled={draft.slides.length === 1}
+                        >
+                          <Trash2 size={13} />
+                        </IconButton>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="left-bottom">
+                <button className="button add-slide" onClick={createSlide}>
+                  <Plus size={17} /> 슬라이드 추가
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="panel-intro">
+                <div>
+                  <h2>미디어 서랍</h2>
+                  <p>로컬 이미지 {draft.media.length}개</p>
+                </div>
+                <IconButton
+                  title="사진 업로드"
+                  onClick={() => fileInput.current?.click()}
+                >
+                  <Upload size={19} />
+                </IconButton>
+              </div>
+              <div className="media-scroll">
+                <button
+                  className={"upload-zone" + (dragOver ? " dragging" : "")}
+                  onClick={() => fileInput.current?.click()}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    void addFiles(e.dataTransfer.files);
+                  }}
+                >
+                  <ImageIcon size={27} />
+                  <strong>사진을 끌어다 놓기</strong>
+                  <span>또는 클릭하여 파일 선택</span>
+                </button>
+                <button
+                  className="button secondary full"
+                  disabled={!draft.media.length}
+                  onClick={() => mutate(cmd.autoMatch)}
+                >
+                  파일명 순 자동 매칭
+                </button>
+                <div className="media-grid">
+                  {draft.media.map((m) => (
+                    <div className="media-card" key={m.id}>
+                      <button
+                        className="media-image"
+                        title="사진 슬롯에 적용"
+                        onClick={() => applyMedia(m)}
+                      >
+                        <img src={urls[m.id]} alt={m.name} />
+                      </button>
+                      <div className="media-caption">
+                        <span title={m.name}>{m.name}</span>
+                        <IconButton
+                          title="자유 레이어로 추가"
+                          onClick={() => addLayer(m)}
+                        >
+                          <Plus size={15} />
+                        </IconButton>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {draft.media.length === 0 && (
+                  <p className="empty-note">
+                    업로드한 사진을 클릭하면 선택한 슬라이드에 적용됩니다.
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              void addFiles(e.target.files ?? []);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={layerInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              void addFiles(e.target.files ?? [], true);
+              e.target.value = "";
+            }}
+          />
+        </aside>
+        <main className="workspace">
+          <div className="workspace-toolbar">
+            <div className="ratio-group">
+              <span className="toolbar-label">캔버스</span>
+              <div className="segmented">
+                <button
+                  className={draft.height === 1350 ? "selected" : ""}
+                  onClick={() => mutate((d) => cmd.setRatio(d, 1350))}
+                >
+                  4:5
+                </button>
+                <button
+                  className={draft.height === 1440 ? "selected" : ""}
+                  onClick={() => mutate((d) => cmd.setRatio(d, 1440))}
+                >
+                  3:4
+                </button>
+              </div>
+              <span className="dimension-label">1080 × {draft.height}</span>
+            </div>
+            <div className="workspace-toolbar-right">
+              <button
+                className={"button guide-button " + (guides ? "on" : "")}
+                onClick={() => setGuides((v) => !v)}
+              >
+                <Grid2X2 size={15} /> 안전 가이드{" "}
+                <span className="switch">
+                  <i />
+                </span>
+              </button>
+              <IconButton title="화면에 맞춤" onClick={() => setZoom(100)}>
+                <Maximize size={16} />
+              </IconButton>
+            </div>
+          </div>
+          <div
+            ref={viewport}
+            className="canvas-viewport"
+            onPointerDown={(e) => {
+              if (e.target === e.currentTarget) setSelection(null);
+            }}
+          >
+            <div
+              className="canvas-frame"
+              style={{ width: 1080 * scale, height: draft.height * scale }}
+            >
+              <div
+                className="canvas-transform"
+                style={{ transform: "scale(" + scale + ")" }}
+              >
+                <SlideCanvas
+                  slide={slide}
+                  height={draft.height}
+                  urls={urls}
+                  scale={scale}
+                  interactive
+                  guides={guides}
+                  selection={selection}
+                  handlers={{
+                    select: selectElement,
+                    begin,
+                    end,
+                    field: (field, text) =>
+                      mutate((d) =>
+                        cmd.updateSlideContent(d, slide.id, { [field]: text }),
+                      ),
+                    offset: (field, p) =>
+                      mutate((d) =>
+                        cmd.setElementOffset(d, slide.id, field, p),
+                      ),
+                    layer: (id, p) => layerChange(id, p),
+                    photo: (x, y) => photoChange({ x, y }),
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+          <div className="workspace-footer">
+            <div className="pagination">
+              <IconButton
+                title="이전 슬라이드"
+                disabled={index === 0}
+                onClick={() => selectSlide(draft.slides[index - 1].id)}
+              >
+                <ChevronLeft size={18} />
+              </IconButton>
+              <strong>{String(index + 1).padStart(2, "0")}</strong>
+              <span>/ {String(draft.slides.length).padStart(2, "0")}</span>
+              <IconButton
+                title="다음 슬라이드"
+                disabled={index === draft.slides.length - 1}
+                onClick={() => selectSlide(draft.slides[index + 1].id)}
+              >
+                <ChevronRight size={18} />
+              </IconButton>
+            </div>
+            <span className="canvas-hint">
+              텍스트를 클릭하여 편집 · 핸들로 이동
+            </span>
+            <div className="zoom-control">
+              <input
+                aria-label="미리보기 확대"
+                type="range"
+                min="50"
+                max="150"
+                value={zoom}
+                onChange={(e) => setZoom(+e.target.value)}
+              />
+              <span>{Math.round(scale * 100)}%</span>
+            </div>
+          </div>
+        </main>
+        <aside className="right-panel">
+          <div className="panel-tabs">
+            <button
+              className={rightTab === "design" ? "current" : ""}
+              onClick={() => setRightTab("design")}
+            >
+              <Settings2 size={16} /> 디자인
+            </button>
+            <button
+              className={rightTab === "layers" ? "current" : ""}
+              onClick={() => setRightTab("layers")}
+            >
+              <Layers size={16} /> 레이어{" "}
+              <span className="count">{layers.length}</span>
+            </button>
+          </div>
+          <div className="inspector-scroll">
+            {rightTab === "design" ? (
+              <>
+                <div className="inspector-title">
+                  <div>
+                    <p>슬라이드 {String(index + 1).padStart(2, "0")}</p>
+                    <h2>스타일 설정</h2>
+                  </div>
+                  <IconButton
+                    title="슬라이드 스타일 초기화"
+                    onClick={() =>
+                      mutate((d) => cmd.resetSlideStyle(d, slide.id))
+                    }
+                  >
+                    <RotateCcw size={17} />
+                  </IconButton>
+                </div>
+                <Section title="배치 프리셋">
+                  <LayoutPicker
+                    value={slide.layout}
+                    onChange={(l) =>
+                      mutate((d) => cmd.applyLayoutPreset(d, slide.id, l))
+                    }
+                  />
+                </Section>
+                <Section title="타이포그래피">
+                  {rang("제목 크기", "titleSize", 30, 180)}
+                  {rang("본문 크기", "bodySize", 20, 100)}
+                  {rang("자간", "letterSpacing", -10, 12)}
+                  {rang("행간", "lineHeight", 0.9, 2, 0.05, "")}
+                  <div className="alignment-row">
+                    <label>정렬</label>
+                    <div className="segmented align-segment">
+                      {(["left", "center", "right"] as const).map((a) => (
+                        <button
+                          key={a}
+                          aria-label={a + " 정렬"}
+                          className={slide.style.align === a ? "selected" : ""}
+                          onClick={() => styleChange({ align: a })}
+                        >
+                          {a === "left" ? (
+                            <AlignLeft size={16} />
+                          ) : a === "center" ? (
+                            <AlignCenter size={16} />
+                          ) : (
+                            <AlignRight size={16} />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </Section>
+                <Section title="여백">
+                  {rang("좌우 패딩", "paddingX", 20, 220)}
+                  {rang("상하 패딩", "paddingY", 20, 240)}
+                </Section>
+                <Section title="컬러">
+                  <div className="color-options">
+                    {(
+                      [
+                        ["accent", "강조색"],
+                        ["background", "배경색"],
+                        ["color", "텍스트"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label className="color-row" key={key}>
+                        <span>{label}</span>
+                        <div>
+                          <input
+                            aria-label={label}
+                            type="color"
+                            value={slide.style[key]}
+                            onPointerDown={begin}
+                            onBlur={end}
+                            onChange={(e) =>
+                              styleChange({ [key]: e.target.value })
+                            }
+                          />
+                          <span>{slide.style[key].toUpperCase()}</span>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                </Section>
+                <Section
+                  title="사진 크롭"
+                  action={
+                    <button
+                      className="text-button"
+                      onClick={() => {
+                        setLeftTab("media");
+                      }}
+                    >
+                      사진 선택
+                    </button>
+                  }
+                >
+                  {slide.photo.assetId ? (
+                    <>
+                      <Range
+                        label="X 위치"
+                        value={slide.photo.x}
+                        min={0}
+                        max={100}
+                        unit="%"
+                        onChange={(x) => photoChange({ x })}
+                        begin={begin}
+                        end={end}
+                      />
+                      <Range
+                        label="Y 위치"
+                        value={slide.photo.y}
+                        min={0}
+                        max={100}
+                        unit="%"
+                        onChange={(y) => photoChange({ y })}
+                        begin={begin}
+                        end={end}
+                      />
+                      <Range
+                        label="확대"
+                        value={slide.photo.zoom}
+                        min={1}
+                        max={4}
+                        step={0.05}
+                        unit="×"
+                        onChange={(zoom) => photoChange({ zoom })}
+                        begin={begin}
+                        end={end}
+                      />
+                      <button
+                        className="button secondary full"
+                        onClick={() => photoChange({ assetId: null })}
+                      >
+                        사진 제거
+                      </button>
+                    </>
+                  ) : (
+                    <p className="empty-note">
+                      미디어 서랍에서 사진을 적용하면 크롭을 조정할 수 있습니다.
+                    </p>
+                  )}
+                </Section>
+                <Section title="텍스트 콘텐츠">
+                  {(["subtitle", "title", "body", "keyword"] as Field[]).map(
+                    (f) => (
+                      <label className="text-edit-row" key={f}>
+                        <span>
+                          {
+                            {
+                              title: "제목",
+                              subtitle: "소제목",
+                              body: "본문",
+                              keyword: "키워드",
+                            }[f]
+                          }
+                        </span>
+                        <textarea
+                          rows={f === "body" ? 3 : 1}
+                          value={slide.content[f]}
+                          onFocus={begin}
+                          onBlur={end}
+                          onChange={(e) =>
+                            mutate((d) =>
+                              cmd.updateSlideContent(d, slide.id, {
+                                [f]: e.target.value,
+                              }),
+                            )
+                          }
+                        />
+                      </label>
+                    ),
+                  )}
+                  {selection?.kind === "field" && (
+                    <button
+                      className="button secondary full"
+                      onClick={() =>
+                        mutate((d) =>
+                          cmd.setElementOffset(d, slide.id, selection.id, {
+                            x: 0,
+                            y: 0,
+                          }),
+                        )
+                      }
+                    >
+                      선택 텍스트 위치 초기화
+                    </button>
+                  )}
+                </Section>
+              </>
+            ) : (
+              <>
+                <div className="inspector-title">
+                  <div>
+                    <p>슬라이드 {String(index + 1).padStart(2, "0")}</p>
+                    <h2>자유 레이어</h2>
+                  </div>
+                  <IconButton
+                    title="이미지 레이어 추가"
+                    onClick={() => layerInput.current?.click()}
+                  >
+                    <Plus size={20} />
+                  </IconButton>
+                </div>
+                <Section
+                  title="레이어"
+                  action={
+                    <button
+                      className="text-button"
+                      onClick={() => layerInput.current?.click()}
+                    >
+                      + 파일 추가
+                    </button>
+                  }
+                >
+                  <button
+                    className="button secondary full"
+                    onClick={() => setLeftTab("media")}
+                  >
+                    <ImageIcon size={16} /> 미디어에서 추가
+                  </button>
+                  {layers.length === 0 ? (
+                    <p className="empty-note">
+                      이미지를 자유 레이어로 추가해 배치하고 크기와 회전을
+                      조절하세요.
+                    </p>
+                  ) : (
+                    <div className="layer-list">
+                      {[...layers].reverse().map((l) => (
+                        <button
+                          key={l.id}
+                          className={
+                            "layer-row" +
+                            (selectedLayer?.id === l.id ? " current" : "")
+                          }
+                          onClick={() =>
+                            selectElement({ kind: "layer", id: l.id })
+                          }
+                        >
+                          <img src={urls[l.assetId]} alt="" />
+                          <span>
+                            {draft.media.find((m) => m.id === l.assetId)
+                              ?.name ?? "이미지"}
+                          </span>
+                          <Layers size={14} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </Section>
+                {selectedLayer && (
+                  <>
+                    <Section title="위치 및 크기">
+                      <div className="position-grid">
+                        {(
+                          ["x", "y", "width", "height", "rotation"] as const
+                        ).map((k) => (
+                          <label key={k}>
+                            {
+                              {
+                                x: "X",
+                                y: "Y",
+                                width: "너비",
+                                height: "높이",
+                                rotation: "회전 °",
+                              }[k]
+                            }
+                            <input
+                              type="number"
+                              value={selectedLayer[k]}
+                              onFocus={begin}
+                              onBlur={end}
+                              onChange={(e) => {
+                                if (e.target.value !== "")
+                                  layerChange(selectedLayer.id, {
+                                    [k]: Number(e.target.value),
+                                  });
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <Range
+                        label="투명도"
+                        value={Math.round(selectedLayer.opacity * 100)}
+                        min={0}
+                        max={100}
+                        unit="%"
+                        onChange={(v) =>
+                          layerChange(selectedLayer.id, { opacity: v / 100 })
+                        }
+                        begin={begin}
+                        end={end}
+                      />
+                    </Section>
+                    <Section title="레이어 순서">
+                      <div className="layer-order">
+                        <button
+                          className="button secondary"
+                          onClick={() =>
+                            mutate((d) =>
+                              cmd.reorderFloatingElement(
+                                d,
+                                slide.id,
+                                selectedLayer.id,
+                                1,
+                              ),
+                            )
+                          }
+                        >
+                          <ArrowUp size={16} /> 앞으로
+                        </button>
+                        <button
+                          className="button secondary"
+                          onClick={() =>
+                            mutate((d) =>
+                              cmd.reorderFloatingElement(
+                                d,
+                                slide.id,
+                                selectedLayer.id,
+                                -1,
+                              ),
+                            )
+                          }
+                        >
+                          <ArrowDown size={16} /> 뒤로
+                        </button>
+                      </div>
+                      <button
+                        className="button danger full"
+                        onClick={() => {
+                          mutate((d) =>
+                            cmd.removeFloatingElement(
+                              d,
+                              slide.id,
+                              selectedLayer.id,
+                            ),
+                          );
+                          setSelection(null);
+                        }}
+                      >
+                        <Trash2 size={16} /> 레이어 삭제
+                      </button>
+                    </Section>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </aside>
+      </div>
+      {modal === "script" && (
+        <Modal title="대본으로 슬라이드 만들기" onClose={closeModal} wide>
+          <p className="modal-desc">
+            빈 줄, 구분선 <code>---</code>, 번호 표기로 슬라이드를 나눕니다. 각
+            블록의 첫 줄은 제목, 나머지는 본문이 됩니다.
+          </p>
+          <textarea
+            className="script-input"
+            autoFocus
+            rows={12}
+            placeholder={
+              "1. 첫 번째 제목\n본문 내용을 입력하세요.\n\n2. 두 번째 제목\n다음 슬라이드 내용"
+            }
+            value={script}
+            onChange={(e) => setScript(e.target.value)}
+          />
+          <div className="script-preview">
+            <strong>{parsed.length}장 생성 예정</strong>
+            <span>기존 슬라이드를 교체합니다. 실행 취소 가능.</span>
+          </div>
+          <div className="modal-actions">
+            <button className="button secondary" onClick={closeModal}>
+              취소
+            </button>
+            <button
+              className="button primary"
+              disabled={!parsed.length}
+              onClick={() => {
+                mutate((d) => cmd.replaceSlides(d, parsed));
+                selectSlide(parsed[0].id);
+                closeModal();
+                setLeftTab("slides");
+              }}
+            >
+              슬라이드 생성
+            </button>
+          </div>
+        </Modal>
+      )}
+      {modal === "drafts" && (
+        <Modal title="내 초안" onClose={closeModal} wide>
+          <p className="modal-desc">이 브라우저에 저장된 초안을 관리합니다.</p>
+          <button
+            className="button primary full"
+            onClick={() => void switchDraft(newDraft())}
+          >
+            <Plus size={17} /> 새 초안 만들기
+          </button>
+          <div className="draft-list">
+            {draftList.map((d) => (
+              <div key={d.id} className="draft-row">
+                <button
+                  className="draft-open"
+                  onClick={() => void switchDraft(d)}
+                >
+                  <div className="draft-icon">
+                    <FileText size={20} />
+                  </div>
+                  <div>
+                    <strong>{d.name}</strong>
+                    <small>
+                      {d.slides.length}장 ·{" "}
+                      {new Date(d.updatedAt).toLocaleString("ko-KR")}
+                      {d.id === draft.id ? " · 편집 중" : ""}
+                    </small>
+                  </div>
+                </button>
+                <IconButton
+                  title="이름 변경"
+                  onClick={() => void manageDraft("rename", d)}
+                >
+                  <Pencil size={16} />
+                </IconButton>
+                <IconButton
+                  title="초안 복제"
+                  onClick={() => void manageDraft("duplicate", d)}
+                >
+                  <Copy size={16} />
+                </IconButton>
+                <IconButton
+                  title="초안 삭제"
+                  onClick={() => void manageDraft("delete", d)}
+                >
+                  <Trash2 size={16} />
+                </IconButton>
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {modal === "export" && (
+        <Modal title="슬라이드 내보내기" onClose={closeModal}>
+          <p className="modal-desc">
+            안전 가이드 및 편집 핸들은 출력되지 않습니다.
+          </p>
+          <div className="export-options">
+            {([1, 2] as const).map((n) => (
+              <button
+                key={n}
+                className={
+                  "export-option" + (exportScale === n ? " chosen" : "")
+                }
+                onClick={() => setExportScale(n)}
+              >
+                <span className="radio-dot" />
+                <div>
+                  <strong>
+                    {n}× {n === 1 ? "기본 해상도" : "고해상도"}
+                  </strong>
+                  <span>
+                    {1080 * n} × {draft.height * n} px
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+          <div className="export-buttons">
+            <button
+              className="button secondary full"
+              onClick={() => void runExport(false)}
+            >
+              <FileImage size={18} /> {fileName(index)} 다운로드
+            </button>
+            <button
+              className="button primary full"
+              onClick={() => void runExport(true)}
+            >
+              <Download size={18} /> 전체 {draft.slides.length}장 ZIP 다운로드
+            </button>
+          </div>
+        </Modal>
+      )}
+      {busy && (
+        <div className="busy-overlay">
+          <div>
+            <LoaderCircle className="spin" size={26} />
+            <strong>{busy}</strong>
+            <p>고해상도 이미지를 준비하고 있습니다.</p>
+          </div>
+        </div>
+      )}
+      {message && (
+        <div className="toast" role="status">
+          {message}
+          <IconButton title="알림 닫기" onClick={() => setMessage("")}>
+            <X size={15} />
+          </IconButton>
+        </div>
+      )}
+    </div>
+  );
+}
