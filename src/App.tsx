@@ -42,7 +42,7 @@ import {
   FileImage,
   Pencil,
   Shapes,
-  Type, Lock, Unlock, Eye, EyeOff, Clipboard, FlipHorizontal2, FlipVertical2, Link2, Unlink2,
+  Sparkles, Type, Lock, Unlock, Eye, EyeOff, Clipboard, FlipHorizontal2, FlipVertical2, Link2, Unlink2,
 } from "lucide-react";
 import type {
   Draft,
@@ -60,6 +60,9 @@ import type {
 } from "./types/schema";
 import { blankSlide, newDraft, uid, legacyCrop, isImageLayer } from "./types/schema";
 import * as cmd from "./store/commands";
+import { buildPlan, editorState, searchAssets, AI_COMMAND_GUIDE, AI_PLAN_EXAMPLE, type PlanPreview } from "./lib/aiCommands";
+import { useMcpBridge, type BridgeJob } from "./lib/mcpBridge";
+import AiCommandPanel, { type PreviewInfo } from "./components/AiCommandPanel";
 import * as db from "./lib/db";
 import { sampleDraft, parseScript } from "./lib/sample";
 const fileName = (i: number) => String(i + 1).padStart(2, "0") + ".png";
@@ -190,6 +193,8 @@ function Thumb({
 export default function App() {
   const [draft, setDraft] = useState<Draft | null>(null),
     draftRef = useRef<Draft | null>(null);
+  const revisionRef=useRef("");
+  const aiPreviewRef=useRef<{base:Draft;plan:PlanPreview}|null>(null);
   const [selectedId, setSelectedId] = useState(""),
     [selection, setSelection] = useState<Selection>(null),
     [urls, setUrls] = useState<Record<string, string>>({}),
@@ -206,7 +211,7 @@ export default function App() {
     [assetStatus, setAssetStatus] = useState(""),
     [canvasOver, setCanvasOver] = useState(false),
     [storageBlocked, setStorageBlocked] = useState(false),
-    [modal, setModal] = useState<"script" | "drafts" | "export" | null>(null),
+    [modal, setModal] = useState<"script" | "drafts" | "export" | "ai" | null>(null),
     [script, setScript] = useState(""),
     [draftList, setDraftList] = useState<Draft[]>([]),
     [exportScale, setExportScale] = useState<1 | 2>(1),
@@ -238,6 +243,7 @@ export default function App() {
   const layers = slide?.floating ?? [];
   const photos = draft?.media.filter((m) => m.source !== "asset") ?? [];
   function install(d: Draft) {
+    revisionRef.current=uid();
     draftRef.current = d;
     setDraft(d);
   }
@@ -957,6 +963,59 @@ export default function App() {
     }
   }
   const parsed = modal === "script" ? parseScript(script) : [];
+  function prepareAiPlan(raw:unknown,requireTarget=false) {
+    const base=draftRef.current;
+    if(!base)throw Error("열린 초안이 없습니다.");
+    return {base,plan:buildPlan(raw,base,catalogRef.current,revisionRef.current,requireTarget)};
+  }
+  function summarizeAi({base,plan}:{base:Draft;plan:PlanPreview}):PreviewInfo {
+    const old=new Map(base.slides.map(s=>[s.id,JSON.stringify(s)]));
+    const changed=plan.next.slides.filter(s=>old.get(s.id)!==JSON.stringify(s)).length+base.slides.filter(s=>!plan.next.slides.some(n=>n.id===s.id)).length;
+    return {commands:plan.summaries,before:base.slides.length,after:plan.next.slides.length,changed};
+  }
+  async function commitAiPlan(prepared:{base:Draft;plan:PlanPreview}, guard=()=>true) {
+    const {base,plan}=prepared;
+    if(draftRef.current!==base)throw Error("검증 후 초안이 변경되었습니다. 다시 검증하세요.");
+    if(!guard())throw Error("MCP 편집 권한이 해제되었습니다.");
+    if(busy||(importing.current&&plan.assetIds.length))throw Error("다른 작업이 진행 중입니다. 완료 후 다시 시도하세요.");
+    const loaded:Record<string,string>={};
+    try{
+      for(const id of plan.assetIds){
+        if(urlsRef.current[id])continue;
+        const blob=await db.getBlob(id)??await db.getAssetBlob(id);
+        if(!blob)throw Error("등록 이미지 원본이 없습니다: "+id);
+        loaded[id]=URL.createObjectURL(blob);
+      }
+      if(draftRef.current!==base)throw Error("초안이 변경되었습니다. 다시 검증하세요.");
+      if(!guard())throw Error("MCP 편집 권한이 해제되었습니다.");
+      if(Object.keys(loaded).length)changeUrls({...urlsRef.current,...loaded});
+      end();mutate(()=>plan.next);
+      if(draftRef.current!==base)selectSlide(plan.affectedSlideId);
+      toast("AI 편집 명령 "+plan.summaries.length+"개 적용 완료");
+    }catch(e){Object.values(loaded).forEach(url=>URL.revokeObjectURL(url));throw e;}
+  }
+  async function handleMcpJob(job:BridgeJob,canWrite:()=>boolean) {
+    const base=draftRef.current;
+    if(!base)throw Error("열린 초안이 없습니다.");
+    if(job.action==="state")return {ok:true,...editorState(base,revisionRef.current,catalogRef.current,selectedId)};
+    if(job.action==="assets"){
+      if(typeof job.args.query!=="string")throw Error("검색어는 문자열이어야 합니다.");
+      return {ok:true,assets:searchAssets(catalogRef.current,job.args.query)};
+    }
+    if(job.action==="preview"){
+      const p=prepareAiPlan(job.args.plan,true);
+      return {ok:true,preview:summarizeAi(p),draftId:base.id,revision:revisionRef.current};
+    }
+    if(job.action==="apply"){
+      if(!canWrite())throw Error("편집기 AI 명령 > MCP 연결에서 자동 적용을 허용하거나 JSON 명령을 직접 검증 후 적용하세요.");
+      if(isEditing(document.activeElement)||transaction.current)throw Error("텍스트 또는 속성 편집 중입니다. 편집을 마친 뒤 다시 시도하세요.");
+      const p=prepareAiPlan(job.args.plan,true);
+      await commitAiPlan(p,canWrite);
+      return {ok:true,applied:p.plan.summaries,draftId:base.id,revision:revisionRef.current,slideCount:draftRef.current!.slides.length};
+    }
+    throw Error("지원하지 않는 MCP 도구입니다.");
+  }
+  const mcpBridge=useMcpBridge(handleMcpJob);
   const closeModal = useCallback(() => setModal(null), []);
   if (!draft || !slide)
     return (
@@ -998,7 +1057,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v1.3</small>
+            <small>개인 캐러셀 작업실 · v1.4</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1042,6 +1101,9 @@ export default function App() {
             <Redo2 size={19} />
           </IconButton>
         </div>
+        <button className="button secondary ai-top-button" onClick={()=>{aiPreviewRef.current=null;setModal("ai");}} title="AI 편집 명령 및 MCP 연결">
+          <Sparkles size={16}/> AI 명령 {mcpBridge.status==="연결됨"&&<span className="ai-connected-dot" title={mcpBridge.status}/>}
+        </button>
         <button
           className="button secondary"
           onClick={() => {
@@ -1955,6 +2017,14 @@ export default function App() {
           </div>
         </aside>
       </div>
+      {modal === "ai" && <Modal title="AI 명령" onClose={closeModal} wide>
+        <AiCommandPanel bridge={mcpBridge}
+          preview={raw=>{const prepared=prepareAiPlan(raw);aiPreviewRef.current=prepared;return summarizeAi(prepared);}}
+          apply={async()=>{const prepared=aiPreviewRef.current;if(!prepared)throw Error("먼저 명령을 검증하세요.");await commitAiPlan(prepared);aiPreviewRef.current=null;}}
+          copyState={async()=>{const d=draftRef.current;if(!d)throw Error("초안 없음");await navigator.clipboard.writeText(JSON.stringify({...editorState(d,revisionRef.current,catalogRef.current,selectedId),assets:searchAssets(catalogRef.current,"")},null,2));}}
+          copyGuide={async()=>{await navigator.clipboard.writeText("Carousel Studio에 적용할 JSON 편집 명령으로 응답하세요. 현재 초안 정보가 제공되면 expectedDraftId, expectedRevision을 포함하세요.\n"+AI_COMMAND_GUIDE+"\n예제:\n"+AI_PLAN_EXAMPLE);}}
+        />
+      </Modal>}
       {modal === "script" && (
         <Modal title="대본으로 슬라이드 만들기" onClose={closeModal} wide>
           <p className="modal-desc">

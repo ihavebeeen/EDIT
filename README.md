@@ -1,4 +1,4 @@
-# Carousel Studio v1.3 — 인스타그램 캐러셀 편집기
+# Carousel Studio v1.4 — 인스타그램 캐러셀 편집기
 
 Chrome 최신 버전용 개인 로컬 캐러셀 편집기입니다. React + TypeScript + Vite 기반이며 서버, 로그인, 원격 데이터베이스가 필요하지 않습니다. 폰트와 런타임도 빌드 시 앱 내부에 번들됩니다.
 
@@ -115,3 +115,51 @@ vite.config.ts
 - JSON에 UTF-16 글자 범위와 색·굵기만 저장하고, 임의의 HTML을 저장하지 않습니다. 편집 시 변경되지 않은 범위의 서식은 유지합니다. 공통 SlideCanvas에서 실제 DOM 크기로 자동 맞춤을 계산하며, 글꼴 로딩 완료 후 다시 계산합니다. 최저 1px로도 맞지 않는 경우 넘침을 표시합니다.
 - DB과 초안 스키마의 버전은 변경하지 않습니다(선택 필드만 추가). 부분 서식과 자동 맞춤 설정은 저장·복제·실행 취소·다시 실행 및 PNG 출력에 포함됩니다.
 - 회귀 테스트: `tests/editing_v13.py`는 실제 Chrome 계열 브라우저에서 캔버스 및 패널 선택, 선택 서식 변경·초기화, 문구 편집 후 범위 보존, 자동 맞춤 전환·리사이즈, PNG 색상 픽셀 및 새로고침 복원을 확인합니다.
+
+## v1.4 — ChatGPT용 명령 파이프라인 및 선택형 MCP 연결
+
+기존 GitHub Pages 웹앱은 계속 정적이며 로그인·원격 DB·서버가 필요하지 않습니다. **MCP 서버는 연결이 필요한 경우에만 개인 PC에서 별도로 실행**합니다. 브라우저의 IndexedDB 초안과 이미지 원본은 그대로 유지됩니다.
+
+### ChatGPT Pro에서 바로 사용할 수 있는 방식 (플러그인 불필요)
+
+1. [편집기](https://ihavebeeen.github.io/EDIT/)의 상단 **AI 명령 → JSON 명령**을 엽니다.
+2. **현재 편집 상태 복사**와 **AI 명령 규격 복사** 내용을 ChatGPT에 전달하고, 자연어로 원하는 편집을 요청합니다.
+3. 반환된 JSON을 입력창에 붙여넣고 **명령 검증 → 편집 명령 적용**을 누릅니다. 예제 명령으로 먼저 확인할 수 있습니다.
+4. 한 배치는 실행 취소/다시 실행 한 번으로 되돌릴 수 있습니다. 명령 중 하나라도 잘못되면 전체 적용을 거부합니다.
+
+명령은 버전 1 JSON 객체와 명시적 op 배열로 구성됩니다. 최신 초안 ID 및 리비전 조건은 선택 사항(직접 입력)이며 MCP 경유 시 필수입니다. 슬라이드 번호는 1부터, 레이어 번호는 아래에서 위로 1부터 시작합니다. 코드/HTML 실행과 외부 URL 참조는 허용하지 않으며, 이미 등록된 에셋 ID만 배치합니다.
+
+### 선택형 로컬 MCP 서버
+
+- 공식 MCP TypeScript SDK `@modelcontextprotocol/sdk@1.32.3`, Streamable HTTP, 기본 Bearer 인증.
+- Node.js 22 이상이 설치된 개인 PC에서 저장소를 내려받은 후:
+
+```sh
+npm ci --prefix mcp
+npm --prefix mcp start
+```
+
+- 출력된 **Browser pairing token**을 Pages 편집기 **AI 명령 → MCP 연결**에 입력합니다. Chrome이 로컬 네트워크 접속을 요청하면 이 연결을 위해서만 승인하세요. 연결은 페이지를 닫거나 새로고침하면 해제됩니다. 토큰은 앱 저장소나 GitHub에 저장하지 않습니다. 항상 로컬 터미널에서 나온 토큰을 직접 사용하고 외부에 공유하지 마세요.
+- 기본 읽기/검증만 허용됩니다. ChatGPT의 쓰기를 허용하려면 **AI 편집 명령 자동 적용 허용**을 명시적으로 켭니다. 연결 해제 시 권한을 종료합니다. 예상 초안 ID와 리비전이 달라지면 저장하지 않습니다.
+- 서버는 `127.0.0.1:8787`에만 바인딩하며 `/mcp`는 별도의 MCP bearer token으로 보호합니다. 브라우저 릴레이는 Pages origin 및 별도 연결 토큰을 확인합니다. 동시에 한 브라우저 탭만 연결할 수 있습니다. 작업/응답은 메모리에 일시 보관되며 이미지 원본은 MCP를 통해 전달하지 않습니다.
+- 사용 가능한 MCP tools: `get_editor_state`, `search_editor_assets`, `preview_edit_plan`, `apply_edit_plan`. 상태 조회에는 현재 초안의 텍스트, 스타일, 좌표, 등록 사진 메타데이터가 포함되므로 연결 전 공유 범위를 확인하세요. PNG/ZIP은 기존 편집기에서 내보냅니다.
+- **ChatGPT에 직접 연결**하려면 해당 계정에서 맞춤형 MCP 서버 생성과 쓰기 도구를 지원해야 합니다. 현재 공식 도움말은 전체 MCP 지원을 Business/Enterprise/Edu 대상으로 안내합니다. [공식 연결 방법](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+- ChatGPT는 로컬 주소를 직접 호출할 수 없습니다. 지원 계정의 [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)을 별도로 설정해 localhost의 MCP endpoint를 연결해야 합니다. 인증된 private tunnel 전용으로 서버를 실행할 때만 `CAROUSEL_MCP_TRUST_TUNNEL=1`을 설정할 수 있습니다(로컬 MCP bearer 검사 생략). 이는 **공개 인터넷에 노출하기 위한 설정이 아닙니다**. ChatGPT Plugins에서 허용된 터널을 선택하고 도구 목록을 확인하세요. Pro 개인 계정에서 권한이 없다면 위 JSON 방식 또는 ChatGPT의 브라우저 직접 조작을 사용하세요.
+- 로컬 개발 테스트 시 `CAROUSEL_EDITOR_ORIGIN=http://127.0.0.1:4173`을 서버 환경 변수에 추가하면 해당 origin만 추가 허용됩니다. 실제 Pages 빌드에는 MCP SDK나 서버 코드가 포함되지 않습니다.
+
+### v1.4 검증
+
+`tests/ai_mcp.py`는 실제 MCP Streamable HTTP 초기화와 도구 조회, Chrome 브라우저 pairing, 상태 조회·에셋 검색, 미리보기, 자동 쓰기 허용 전 차단/허용 후 변경, 잘못된 리비전 거부, PNG 픽셀 검증 및 새로고침 연결 해제를 검사합니다. 이 테스트는 로컬 MCP 클라이언트로 실행되며 실제 ChatGPT 계정 플러그인 등록을 대체하지 않습니다.
+
+
+#### 개인 PC에서 Secure MCP Tunnel 연결 준비
+
+1. 공식 안내의 Platform 터널 설정에서 새 터널과 런타임 키 생성 권한 및 현재 ChatGPT 워크스페이스 연동을 확인합니다. 메뉴 경로가 바뀌면 [공식 안내](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)의 설정 링크를 이용하세요.
+2. [공식 tunnel-client 최신 배포](https://github.com/openai/tunnel-client/releases/latest)에서 PC 운영체제에 맞는 실행 파일을 설치합니다. `tunnel-client help quickstart`로 현재 CLI 옵션을 확인합니다.
+3. private tunnel에서만 연결할 경우 로컬 MCP 서버를 다음과 같이 실행합니다:
+   - Windows PowerShell: `$env:CAROUSEL_MCP_TRUST_TUNNEL="1"; npm --prefix mcp start`
+   - macOS/Linux: `CAROUSEL_MCP_TRUST_TUNNEL=1 npm --prefix mcp start`
+4. 별도 터미널에서 tunnel-client를 HTTP MCP 대상으로 설정합니다. 주소는 `http://127.0.0.1:8787/mcp`이며, 터널 ID와 런타임 키는 직접 로컬에서 입력합니다. 키를 명령 인자·GitHub·채팅에 넣지 않습니다. 공식 문서의 HTTP 설정법과 해당 버전 CLI 도움말을 따르세요. `tunnel-client doctor --profile <프로필> --explain` 및 `tunnel-client run --profile <프로필>`로 연결을 유지합니다.
+5. ChatGPT Plugins → 맞춤형 MCP 서버 추가 → Tunnel에서 만든 터널을 고릅니다. 도구 조회 후 편집기의 MCP 연결을 유지한 상태에서 `get_editor_state`를 먼저 호출합니다. 그 다음 `preview_edit_plan`, `apply_edit_plan`을 테스트합니다.
+
+**주의:** Secure MCP Tunnel은 별도의 OpenAI Platform 터널 권한과 런타임 API 키를 요구합니다. 이 키는 모델 생성용으로 사용하지 않지만, 사용자의 Pro 구독과 자동으로 동일한 권한이 부여된다고 가정할 수 없습니다. 서버를 공개 URL로 무인증 노출하지 마세요.
