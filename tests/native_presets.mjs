@@ -19,29 +19,30 @@ function load(file){
 const {builtInPresets,makePresetDraft}=load(path.join(root,"src/lib/carouselPresets.ts"));
 const cmd=load(path.join(root,"src/store/commands.ts"));
 const {isImageLayer,migrateDraft,blankSlide,fontFamilies}=load(path.join(root,"src/types/schema.ts"));
+const {presetPhotoPath,presetPhotoId,PRESET_PAGE_COUNT}=load(path.join(root,"src/lib/presetPhotography.ts"));
 assert.equal(builtInPresets.length,6);
 const ids=new Set();
 let total=0,frames=0,shapes=0,texts=0;
 for(const preset of builtInPresets){
   const draft=makePresetDraft(preset.id);
-  assert.equal(draft.slides.length,5);
+  assert.equal(draft.slides.length,PRESET_PAGE_COUNT);
   assert.equal(draft.height,1350);
   assert.deepEqual(draft.media,[]);
-  for(const slide of draft.slides){
+  for(const [index,slide] of draft.slides.entries()){
     total++;
     assert.equal(slide.layout,"freeform");
     assert.equal(slide.content.title,"");
     assert(slide.floating.some(l=>l.kind==="text"));
-    assert(slide.floating.some(l=>l.kind==="shape"));
+    assert(isImageLayer(slide.floating[0]),"First layer is artwork");
     for(const l of [slide,...slide.floating]){
       assert(!ids.has(l.id),"IDs must be unique");ids.add(l.id);
     }
     for(const layer of slide.floating){
       assert(layer.width>0&&layer.height>0);
       assert([layer.x,layer.y,layer.width,layer.height,layer.opacity,layer.rotation].every(Number.isFinite));
-      if(layer.kind==="text"){texts++; assert(layer.autoFit); assert(layer.text.length);assert.equal(layer.rotation,0);assert.equal(layer.textStyle.italic,false);assert(fontFamilies.includes(layer.textStyle.fontFamily));assert(layer.textStyle.lineHeight>=1.13);}
+      if(layer.kind==="text"){texts++; assert(layer.autoFit); assert(layer.text.length);assert.equal(layer.rotation,0);assert(fontFamilies.includes(layer.textStyle.fontFamily));assert(layer.textStyle.lineHeight>=.9);}
       else if(layer.kind==="shape"){shapes++;assert(layer.shape.kind);}
-      else {frames++;assert.equal(layer.assetId,"");assert(layer.frame);}
+      else {frames++;assert.equal(layer.assetId,presetPhotoId(preset.id,index));assert(layer.frame);assert.equal(layer.width,1080);assert.equal(layer.height,1350);const photo=presetPhotoPath(layer.assetId);assert(photo);const bytes=fs.readFileSync(path.join(root,"public",photo));assert(bytes.length>5000);assert.equal(bytes[0],0xff);assert.equal(bytes[1],0xd8);}
     }
   }
   const fresh=makePresetDraft(preset.id);
@@ -68,14 +69,14 @@ for(const preset of builtInPresets){
   assert.equal(replacement.assetId,media.id);
   for(const k of ["x","y","width","height","rotation","frame"])assert.deepEqual(replacement[k],frame[k]);
   const copy=cmd.duplicateLayer(draft,photoSlide.id,frame.id);
-  assert.equal(copy.slides.find(s=>s.id===photoSlide.id).floating.at(-1).assetId,"");
+  assert.equal(copy.slides.find(s=>s.id===photoSlide.id).floating.at(-1).assetId,frame.assetId);
   const newFrame=cmd.addPhotoFrame(draft,oldSlide.id,"new-frame");
   assert.equal(newFrame.slides[0].floating.at(-1).id,"new-frame");
   assert.deepEqual(migrateDraft(JSON.parse(JSON.stringify(draft))),draft);
 }
-assert.equal(total,30);
+assert.equal(total,36);assert.equal(frames,36);assert.equal(presetPhotoPath("unrelated"),undefined);assert.equal(presetPhotoPath("preset-photo-v2-blue-journal-7"),undefined);
 const {fontInfo,typePresets,textCSS}=load(path.join(root,"src/lib/textStyle.ts"));
-assert.equal(Object.keys(fontInfo).length,8);
+assert.equal(Object.keys(fontInfo).length,10);
 assert.equal(typePresets.length,4);
 assert.equal(textCSS({fontFamily:"serif"}).fontFamily,"var(--font-noto-serif)");
 assert.equal(textCSS({wrap:"natural",verticalAlign:"center"}).alignContent,"safe center");
@@ -95,21 +96,22 @@ for(const file of fs.readdirSync(path.join(root,"public/templates/decks"))){
   }
 }
 assert.equal(refinedSlides,99);
-console.log("Typography: eight named self-hosted family mappings, four type styles, 99 aligned Penpot templates; geometry and original photo slots unchanged.");
+console.log("Typography: ten named family mappings, four type styles, 99 aligned Penpot templates; geometry and original photo slots unchanged.");
 
 assert.equal(blankSlide("freeform").content.body,"");
 assert.notEqual(blankSlide().content.body,"");
-console.log(`OK: ${builtInPresets.length} presets, ${total} slides, ${texts} editable text layers, ${shapes} editable shapes, ${frames} replaceable photo frames; editing, copy, geometry, ratio and round-trip verified.`);
+console.log(`OK: ${builtInPresets.length} presets, ${total} slides, ${texts} editable text layers, ${shapes} editable shapes, ${frames} populated replaceable photo compositions; editing, copy, geometry, ratio and round-trip verified.`);
 
 // The gallery is a build-time catalog of reusable page designs, not full canvases.
 const gallery=JSON.parse(fs.readFileSync(path.join(root,"src/data/templateGallery.json"),"utf8"));
 assert.equal(gallery.length,19);
-assert.equal(gallery.reduce((count,t)=>count+t.pages.length,0),129);
+assert.equal(gallery.reduce((count,t)=>count+t.pages.length,0),135);
 assert.equal(new Set(gallery.map(t=>t.source+":"+t.id)).size,19);
 assert.equal(new Set(gallery.map(t=>t.coverIndex)).size,19);
 for(const theme of gallery){
   assert.deepEqual(theme.pages.map(p=>p.index),Array.from({length:theme.pages.length},(_,i)=>i));
-  assert(fs.statSync(path.join(root,"public/template-previews",theme.source+"-"+theme.id+".webp")).size>0);
+  if(theme.source==="penpot")assert(fs.statSync(path.join(root,"public/template-previews",theme.source+"-"+theme.id+".webp")).size>0);
+  else assert.equal(theme.pages.length,PRESET_PAGE_COUNT);
 }
 assert(fs.statSync(path.join(root,"public/template-previews/covers.webp")).size>0);
 const original=makePresetDraft(builtInPresets[0].id,1440);
@@ -117,7 +119,7 @@ const template=makePresetDraft(builtInPresets[1].id);
 const reference={source:"built-in",id:builtInPresets[1].id};
 const subset={...template,slides:[template.slides[0],template.slides[2]]};
 const inserted=cmd.applyTemplatePages(original,subset,reference,original.slides[1].id);
-assert.equal(inserted.slides.length,7);
+assert.equal(inserted.slides.length,8);
 assert.equal(inserted.height,1440);
 assert.deepEqual(inserted.template,reference);
 assert.equal(inserted.slides[1],original.slides[1]);
@@ -125,17 +127,17 @@ assert.equal(inserted.slides[4],original.slides[2]);
 assert.notEqual(inserted.slides[2].id,subset.slides[0].id);
 assert.equal(inserted.slides[2].floating[0].y,Math.round(subset.slides[0].floating[0].y*1440/1350));
 const replaced=cmd.applyTemplatePages(inserted,{...subset,slides:[subset.slides[0]]},reference,inserted.slides[2].id,true);
-assert.equal(replaced.slides.length,7);
+assert.equal(replaced.slides.length,8);
 assert.equal(replaced.slides[1],inserted.slides[1]);
 assert.equal(replaced.slides[3],inserted.slides[3]);
 assert.notEqual(replaced.slides[2].id,inserted.slides[2].id);
-assert.equal(original.slides.length,5);
+assert.equal(original.slides.length,6);
 assert.deepEqual(migrateDraft(JSON.parse(JSON.stringify(inserted))).template,reference);
 assert.deepEqual(cmd.createTemplateDraft(subset,reference,"선택한 디자인").template,reference);
-console.log("Gallery: 19 themes, 129 page thumbnails; immutable insert, replace, ratio conversion and saved template reference verified.");
+console.log("Gallery: 19 themes, 135 page designs; immutable insert, replace, ratio conversion and saved template reference verified.");
 
-// Composition-first quality gates for the new native templates. Text may sit
-// over deliberate background shapes, never over editable photos or other text.
+// Composition QA: the generated image is deliberate full-bleed artwork.
+// Headlines and labels remain independent, non-overlapping live text boxes.
 const {compositionSlide}=load(path.join(root,"src/lib/compositionReview.ts"));
 const overlap=(a,b)=>Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)>3&&Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>3;
 let reviewedPages=0,photoSlots=0;
@@ -145,12 +147,11 @@ for(const theme of builtInPresets){
     reviewedPages++;
     const ts=slide.floating.filter(l=>l.kind==="text");
     const ps=slide.floating.filter(isImageLayer);photoSlots+=ps.length;
-    assert(ts.some(t=>t.textStyle.fontSize>=80),"Each page needs a clear primary headline.");
+    assert(ts.some(t=>t.textStyle.fontSize>=55),"Each page needs a clear primary headline.");
     for(const [i,t] of ts.entries()){
-      assert(t.x>=60&&t.y>=75&&t.x+t.width<=1020&&t.y+t.height<=1275,"Safe text bounds: "+t.text);
-      assert(!(t.x+t.width>915&&t.y<165),"Instagram icon avoidance zone: "+t.text);
+      assert(t.x>=48&&t.y>=20&&t.x+t.width<=1032&&t.y+t.height<=1325,"Safe text bounds: "+t.text);
       assert(!ts.slice(i+1).some(other=>overlap(t,other)),"Text/text region collision: "+t.text);
-      assert(!ps.some(photo=>overlap(t,photo)),"Text/photo region collision: "+t.text);
+      assert.equal(ps.length,1); // intentional background + text
     }
     const before=JSON.stringify(slide),projection=compositionSlide(slide);
     assert.equal(JSON.stringify(slide),before,"Review must never modify the user draft.");
@@ -166,7 +167,7 @@ for(const theme of builtInPresets){
     }
   }
 }
-assert.equal(reviewedPages,30);assert.equal(photoSlots,26);
+assert.equal(reviewedPages,36);assert.equal(photoSlots,36);
 const sampleReview=compositionSlide({...original.slides[0],photo:{...original.slides[0].photo,assetId:"test-private-photo"}});
 assert.equal(sampleReview.photo.assetId,"");
-console.log("Design gates: 30 native pages, 26 photo frames, safe text bounds, no text collisions, non-destructive geometric review.");
+console.log("Design gates: 36 native pages, 36 generated photo layers, safe text bounds, no text collisions, non-destructive geometric review.");

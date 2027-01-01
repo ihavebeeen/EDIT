@@ -89,7 +89,7 @@ export type ShapeLayer = LayerGeometry & {
   assetId?: never;
   crop?: never;
 };
-export const fontFamilies = ["sans", "serif", "display", "mono", "rounded", "script", "noto-sans", "gowun-dodum"] as const;
+export const fontFamilies = ["sans", "serif", "display", "mono", "rounded", "script", "noto-sans", "gowun-dodum", "editorial", "condensed"] as const;
 export type FontFamily = (typeof fontFamilies)[number];
 export type TextStyle = {
   fontFamily?: FontFamily;

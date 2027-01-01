@@ -5,6 +5,7 @@ import {
   type AssetCatalog,
   type AssetMeta,
 } from "../types/schema";
+import { presetPhotoPath } from "./presetPhotography";
 export type AssetPayload = {
   meta: AssetMeta;
   original: Blob;
@@ -102,8 +103,14 @@ export async function saveBlob(id: string, blob: Blob) {
   const stored = await asBytes(blob);
   return operation("blobs", "readwrite", s => s.put(stored, id));
 }
-export const getBlob = async (id: string) =>
-  fromStored(await operation<StoredBlob | undefined>("blobs", "readonly", s => s.get(id)));
+export async function getBlob(id: string): Promise<Blob|undefined> {
+  const photo=presetPhotoPath(id);
+  if(photo){
+    const response=await fetch(import.meta.env.BASE_URL+photo);
+    return response.ok ? await response.blob() : undefined;
+  }
+  return fromStored(await operation<StoredBlob | undefined>("blobs", "readonly", s => s.get(id)));
+}
 export const listAssetCatalog = async (): Promise<AssetCatalog> => ({
   version: 1,
   assets: await operation<AssetMeta[]>("assetMeta", "readonly", (s) =>
@@ -163,6 +170,8 @@ export async function loadUrls(d: Draft) {
   }
   const entries = await Promise.all(
     [...ids].filter(id=>id&&!id.startsWith("template-slot-")).map(async (id) => {
+      const photo=presetPhotoPath(id);
+      if(photo)return [id,import.meta.env.BASE_URL+photo] as const;
       const blob = (await getBlob(id)) ?? (await getAssetBlob(id));
       return [id, blob ? URL.createObjectURL(blob) : ""] as const;
     }),

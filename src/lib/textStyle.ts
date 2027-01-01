@@ -24,9 +24,11 @@ export const fontInfo: Record<NonNullable<TextStyle["fontFamily"]>, {name:string
   "gowun-dodum": {name:"고운돋움",use:"부드러운 본문·캡션",stack:"var(--font-gowun-dodum)",weights:[400]},
   display: {name:"검은고딕 (Black Han Sans)",use:"표지·강조 문구",stack:"var(--font-headline)",weights:[400]},
   rounded: {name:"주아",use:"만화·친근한 강조",stack:"var(--font-rounded)",weights:[400]},
+  editorial: {name:"Editorial Serif",use:"빈티지 에디토리얼·포토 저널",stack:'"Bodoni 72", Didot, Georgia, "Times New Roman", var(--font-noto-serif), serif'},
+  condensed: {name:"Condensed Poster",use:"레트로 대문자·포스터",stack:'Impact, "Arial Narrow", "Haettenschweiler", "Black Han Sans", var(--font-headline), sans-serif'},
   mono: {name:"IBM Plex Mono",use:"번호·영문 라벨 (한글 Pretendard)",stack:"var(--font-mono)",weights:[400,600,700]},
 };
-export const fontOptions = ["sans","noto-sans","serif","script","gowun-dodum","display","rounded","mono"] as const;
+export const fontOptions = ["sans","noto-sans","serif","script","gowun-dodum","display","rounded","mono","editorial","condensed"] as const;
 export const typePresets: {name:string;style:Partial<TextStyle>}[] = [
   {name:"제목",style:{fontFamily:"sans",fontSize:88,fontWeight:750,lineHeight:1.16,letterSpacing:-2,italic:false,wrap:"balanced"}},
   {name:"본문",style:{fontFamily:"noto-sans",fontSize:42,fontWeight:400,lineHeight:1.52,letterSpacing:-.3,italic:false,wrap:"natural"}},

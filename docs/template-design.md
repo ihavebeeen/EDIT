@@ -1,4 +1,28 @@
-# Carousel art direction / composition review — v2.7
+# Carousel art direction — photographic presets (v2.8)
+
+The six native themes now each contain six finished photo compositions:
+36 generated image layers and editable headlines, captions, labels and accents.
+The generated artwork is bundled under `public/presets/v2/` and automatically
+resolved by versioned preset-photo IDs. It does not import into the personal
+asset catalog. The art is an ordinary replaceable image frame: text, labels
+and accents remain native layers, while elements within the photo collage are
+rasterized together. The artwork source cards are approximately 454×568 px;
+the editor renders them into the normal 1080×1350 or 1080×1440 canvas.
+
+The gallery previews the real native SlideCanvas lazily, so they cannot drift
+away from the current design. Penpot-imported templates retain their static
+preview sprites and existing data. Previously saved drafts remain unchanged.
+Use a fresh template or replace individual pages.
+
+The six themes are stylistically coordinated, not continuous panoramic slices.
+The composition review allows the intentional full-bleed photographic backdrop
+under the text, still checking independent text bounds, collisions and native
+layer operations. New typography choices include Editorial Serif and Condensed
+Poster with system font stacks and the corresponding Korean font fallbacks.
+
+---
+
+## Previous v2.7 design review (historical)
 
 The six native themes are fully redrawn as editable layer systems: 30 pages and
 26 empty photo frames. This updates built-in template data, not existing saved

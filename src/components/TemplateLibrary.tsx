@@ -5,6 +5,41 @@ import { galleryThemes, roleNames, themeKey, galleryPreviewCols, type GalleryThe
 import type { Slide, TemplateRef } from "../types/schema";
 import { loadUrls } from "../lib/db";
 import SlideCanvas from "./SlideCanvas";
+import { makePresetDraft, type PresetId } from "../lib/carouselPresets";
+import { presetPhotoPath } from "../lib/presetPhotography";
+import { isImageLayer } from "../types/schema";
+
+/** The public photo presets use the same real layers as the editor.
+ * Render previews lazily so the library never shows a stale placeholder sprite. */
+function NativePage({id,index}:{id:PresetId;index:number}){
+  const ref=useRef<HTMLSpanElement>(null);
+  const [scale,setScale]=useState(.15);
+  const [visible,setVisible]=useState(false);
+  const preview=useMemo(()=>{
+    const slide=makePresetDraft(id).slides[index];
+    const urls:Record<string,string>={};
+    for(const layer of slide.floating)if(isImageLayer(layer)){
+      const path=presetPhotoPath(layer.assetId);
+      if(path)urls[layer.assetId]=import.meta.env.BASE_URL+path;
+    }
+    return {slide,urls};
+  },[id,index]);
+  useEffect(()=>{
+    const el=ref.current;if(!el)return;
+    const resize=()=>setScale(el.clientWidth/1080);
+    resize();
+    const ro=new ResizeObserver(resize);ro.observe(el);
+    const io=typeof IntersectionObserver==="undefined"?null:new IntersectionObserver(entries=>{
+      if(entries.some(e=>e.isIntersecting)){setVisible(true);io?.disconnect();}
+    },{rootMargin:"100px"});
+    if(io)io.observe(el);else setVisible(true);
+    return()=>{ro.disconnect();io?.disconnect();};
+  },[]);
+  return <span ref={ref} className="gallery-art gallery-custom" aria-hidden="true">
+    {visible?<span className="gallery-custom-canvas" style={{transform:`scale(${scale})`}}><SlideCanvas slide={preview.slide} height={1350} urls={preview.urls}/></span>:<LayoutTemplate size={26}/>}
+  </span>;
+}
+
 
 const base=import.meta.env.BASE_URL+"template-previews/";
 const rootCols=galleryPreviewCols;
@@ -86,7 +121,7 @@ export default function TemplateLibrary({initialTab,initialTheme,initialMode,onA
       <label className="gallery-search"><Search size={16}/><input aria-label="템플릿 검색" placeholder="디자인 이름으로 검색" value={search} onChange={e=>setSearch(e.target.value)}/></label>
       <div className="theme-grid">
         {shown.map(t=><button className="theme-card" key={themeKey(t.ref)} onClick={()=>open(t)}>
-          {t.coverIndex!==undefined?<Sprite file="covers" index={t.coverIndex} count={staticCount}/>:<span className="gallery-art gallery-custom"><LayoutTemplate size={30}/></span>}
+          {t.ref.source==="built-in"?<NativePage id={t.ref.id as PresetId} index={0}/>:t.coverIndex!==undefined?<Sprite file="covers" index={t.coverIndex} count={staticCount}/>:<span className="gallery-art gallery-custom"><LayoutTemplate size={30}/></span>}
           <span className="theme-card-meta"><strong>{t.name}</strong><small>{t.description}</small><span className="theme-count">{t.pages.length}개 페이지 <ChevronRight size={13}/></span></span>
         </button>)}
       </div>
@@ -108,7 +143,7 @@ export default function TemplateLibrary({initialTab,initialTheme,initialMode,onA
         {theme.pages.filter(p=>role==="all"||p.role===role).map(p=><button key={p.index} className="page-design-card" aria-pressed={selected.includes(p.index)} disabled={pending}
           onClick={()=>toggle(p.index)} aria-label={`${p.index+1}페이지 ${p.name}`}>
           <span className="page-preview-wrap">
-            {theme.coverIndex!==undefined?<Sprite file={theme.ref.source+"-"+theme.ref.id} index={p.index} count={theme.pages.length}/>:theme.info?<CustomPage info={theme.info} index={p.index}/>:<span className="gallery-art gallery-custom"><LayoutTemplate size={25}/></span>}
+            {theme.ref.source==="built-in"?<NativePage id={theme.ref.id as PresetId} index={p.index}/>:theme.coverIndex!==undefined?<Sprite file={theme.ref.source+"-"+theme.ref.id} index={p.index} count={theme.pages.length}/>:theme.info?<CustomPage info={theme.info} index={p.index}/>:<span className="gallery-art gallery-custom"><LayoutTemplate size={25}/></span>}
             <span className="page-choice">{selected.includes(p.index)?<Check size={14}/>:null}</span>
           </span>
           <span className="page-design-meta"><strong>{p.name}</strong><small>{p.detail}</small></span>

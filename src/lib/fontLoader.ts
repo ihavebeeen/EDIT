@@ -4,6 +4,8 @@ const loaders: Partial<Record<FontFamily,()=>Promise<unknown>>> = {
   "noto-sans": ()=>import("@fontsource-variable/noto-sans-kr"),
   serif: ()=>import("@fontsource-variable/noto-serif-kr"),
   display: ()=>import("@fontsource/black-han-sans"),
+  editorial: ()=>import("@fontsource-variable/noto-serif-kr"),
+  condensed: ()=>import("@fontsource/black-han-sans"),
   rounded: ()=>import("@fontsource/jua"),
   script: ()=>Promise.all([import("@fontsource/gowun-batang/400.css"),import("@fontsource/gowun-batang/700.css")]),
   "gowun-dodum": ()=>import("@fontsource/gowun-dodum"),
