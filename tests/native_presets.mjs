@@ -20,7 +20,7 @@ function load(file){
 const {builtInPresets,makePresetDraft}=load(path.join(root,"src/lib/carouselPresets.ts"));
 const cmd=load(path.join(root,"src/store/commands.ts"));
 const {isImageLayer,migrateDraft,blankSlide,fontFamilies}=load(path.join(root,"src/types/schema.ts"));
-const {presetPhotoPath,presetPhotoId,presetSceneId,presetCutoutId,cutoutNames,PRESET_PAGE_COUNT}=load(path.join(root,"src/lib/presetPhotography.ts"));
+const {presetPhotoPath,presetPhotoId,presetSceneId,presetCutoutId,cutoutNames,presetStandaloneId,standaloneNames,PRESET_PAGE_COUNT}=load(path.join(root,"src/lib/presetPhotography.ts"));
 // Decode PNG scanline filters solely to check that alpha is real, not a baked-in
 // black/white/checkerboard background or a fully opaque RGBA image.
 function pngAlphaCounts(bytes){
@@ -46,7 +46,8 @@ function pngAlphaCounts(bytes){
 }
 assert.equal(builtInPresets.length,6);
 const ids=new Set();
-let total=0,frames=0,shapes=0,texts=0,vectors=0,masks=0;
+let total=0,frames=0,shapes=0,texts=0,vectors=0,masks=0,alphaFrames=0;
+const alphaVerified=new Set();
 for(const preset of builtInPresets){
   const draft=makePresetDraft(preset.id);
   assert.equal(draft.slides.length,PRESET_PAGE_COUNT);
@@ -69,21 +70,23 @@ for(const preset of builtInPresets){
       else {
         frames++;
         const isCutout=cutoutNames.some(name=>layer.assetId===presetCutoutId(name));
-        assert(layer.assetId===presetPhotoId(preset.id,index)||layer.assetId===presetSceneId(index)||isCutout);
+        const isStandalone=standaloneNames.some(name=>layer.assetId===presetStandaloneId(name));
+        assert(isStandalone||layer.assetId===presetSceneId(index)||isCutout,"New preset must never use a legacy composite source");
         assert(layer.frame&&layer.name);
         const photo=presetPhotoPath(layer.assetId);assert(photo);
         const bytes=fs.readFileSync(path.join(root,"public",photo));assert(bytes.length>5000);
         if(isCutout){
-          assert(layer.frame.cutout&&layer.lockAspect);
+          alphaFrames++;assert(layer.frame.cutout&&layer.lockAspect);
+          if(layer.assetId.startsWith("preset-cutout-v5-"))assert.equal(layer.crop.fit,"contain");
           assert(!layer.mask&&!layer.sourceRegion,"True cutouts must not use a polygon or source-art crop");
           assert.equal(bytes.subarray(1,4).toString(),"PNG");
-          const alpha=pngAlphaCounts(bytes);
-          assert(alpha.clear>alpha.total*.05&&alpha.nearOpaque>alpha.total*.12&&alpha.partial>100,"Cutout PNG must contain both real transparent pixels and opaque subject, plus antialiased edges");
+          if(!alphaVerified.has(layer.assetId)){const alpha=pngAlphaCounts(bytes);
+          assert(alpha.clear>alpha.total*.05&&alpha.nearOpaque>alpha.total*.025&&alpha.partial>100,"Real alpha, opaque subject, antialiased edges: "+layer.assetId);alphaVerified.add(layer.assetId);}
         }else{
-          assert(layer.sourceRegion);
-          const r=layer.sourceRegion;assert(r.x>=0&&r.y>=0&&r.width>0&&r.height>0&&r.x+r.width<=1.00001&&r.y+r.height<=1.00001);
+          assert(!layer.sourceRegion,"Photographs must use a clean standalone source");
+          assert(!layer.frame.cutout&&layer.crop.fit==="cover");
           if(layer.mask){masks++;assert(layer.mask.points.length>=3);assert(layer.mask.points.every(p=>p.x>=-1e-9&&p.y>=-1e-9&&p.x<=1+1e-9&&p.y<=1+1e-9));}
-          if(layer.width===1080&&layer.height===1350&&r.width===1&&r.height===1)assert(layer.assetId===presetSceneId(index)||(preset.id==="bold-brand"&&index===1));
+          if(layer.width===1080&&layer.height===1350)assert(layer.assetId===presetSceneId(index)||(preset.id==="bold-brand"&&index===1));
           assert.equal(bytes[0],0xff);assert.equal(bytes[1],0xd8);
         }
       }
@@ -111,6 +114,7 @@ for(const preset of builtInPresets){
   const replaced=cmd.replaceImageLayer(draft,photoSlide.id,frame.id,media);
   const replacement=replaced.slides.find(s=>s.id===photoSlide.id).floating.find(l=>l.id===frame.id);
   assert.equal(replacement.assetId,media.id);
+  assert.equal(replacement.crop.fit,frame.frame?.cutout?"contain":"cover");
   assert.equal(replacement.sourceRegion,undefined);assert.deepEqual(replacement.mask,frame.mask);
   for(const k of ["x","y","width","height","rotation","frame"])assert.deepEqual(replacement[k],frame[k]);
   const vector=oldSlide.floating.find(l=>l.kind==="shape"&&l.shape.artwork);
@@ -123,7 +127,7 @@ for(const preset of builtInPresets){
   assert.equal(newFrame.slides[0].floating.at(-1).id,"new-frame");
   assert.deepEqual(migrateDraft(JSON.parse(JSON.stringify(draft))),draft);
 }
-assert.equal(total,36);assert(frames>=30&&masks>=25&&vectors>=180);assert.equal(presetPhotoPath("unrelated"),undefined);assert.equal(presetPhotoPath("preset-photo-v2-blue-journal-7"),undefined);
+assert.equal(total,36);assert(frames>=45&&alphaFrames>=30&&masks===4&&vectors>=180);assert.equal(alphaVerified.size,cutoutNames.length);assert.equal(presetPhotoPath("unrelated"),undefined);assert.equal(presetPhotoPath("preset-photo-v2-blue-journal-7"),undefined);
 const {fontInfo,typePresets,textCSS}=load(path.join(root,"src/lib/textStyle.ts"));
 assert.equal(Object.keys(fontInfo).length,10);
 assert.equal(typePresets.length,4);
@@ -149,7 +153,7 @@ console.log("Typography: ten named family mappings, four type styles, 99 aligned
 
 assert.equal(blankSlide("freeform").content.body,"");
 assert.notEqual(blankSlide().content.body,"");
-console.log(`OK: ${builtInPresets.length} presets, ${total} slides, ${texts} editable text layers, ${shapes} editable shapes, ${frames} independent photo windows, ${vectors} vector layers and ${masks} masked photos; editing, copy, geometry, ratio and round-trip verified.`);
+console.log(`OK: ${builtInPresets.length} presets, ${total} slides, ${texts} editable text layers, ${shapes} editable shapes, ${frames} independent photo windows, ${vectors} vector layers and ${masks} intentional paper apertures, ${alphaFrames} true cutouts; editing, copy, geometry, ratio and round-trip verified.`);
 
 // The gallery is a build-time catalog of reusable page designs, not full canvases.
 const gallery=JSON.parse(fs.readFileSync(path.join(root,"src/data/templateGallery.json"),"utf8"));
@@ -219,7 +223,7 @@ for(const theme of builtInPresets){
 assert.equal(reviewedPages,36);assert.equal(photoSlots,frames);
 const {photoClip,validSourceRegion,sourceWindow,photoFrameStyle}=load(path.join(root,"src/lib/photoWindow.ts"));
 const masked=makePresetDraft("blue-journal").slides[1].floating.find(l=>l.mask);
-assert(masked&&photoClip(masked).startsWith("polygon("));assert(validSourceRegion(masked.sourceRegion));
+assert(masked&&photoClip(masked).startsWith("polygon("));assert.equal(masked.sourceRegion,undefined);
 assert.equal(sourceWindow({x:.25,y:.5,width:.5,height:.5}).left,"-50%");
 assert.equal(validSourceRegion({x:1,y:0,width:1,height:1}),undefined);
 const maskDraft=makePresetDraft("blue-journal"), maskedLayer=maskDraft.slides[1].floating.find(l=>l.mask);

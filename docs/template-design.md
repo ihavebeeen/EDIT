@@ -124,22 +124,46 @@ exported slides. It is not an automated aesthetic score or a design generator.
 Design choices apply to new template applications. Previously saved drafts
 remain intact; use the same theme's page replacement to adopt the new design.
 
-## True photographic cutouts (Blue Journal, pages 1–2)
+## True photographic cutouts — native Design-tick presets (v5)
 
-Do not describe a polygon clipped from a precomposited image as background
-removal. On these two pages photographs now use separate, actually transparent
-RGBA PNGs; the person/laptop, clouds, notebook/pen, cup and smartphone are five
-independently replaceable layers. The built-in image generator regenerated each
-from its original v2 photographic composition: isolate the named subject,
-preserve its pose/angle, material and lighting, remove all the surrounding
-graphics/photographic background, retain fine alpha edges without a matte,
-old sticker outline, or canvas background. Image assets live under
-`public/presets/v4/` (versioned, so existing drafts are unchanged).
+All six built-in themes (36 pages) now use independent clean photographic
+sources, true alpha cutouts, or native artwork. The five v4 cutouts are retained
+and 25 new transparent PNG subjects plus 11 standalone JPG photographs are
+bundled under `public/presets/v5/`. The v3 Night Scrapbook scenes remain valid.
+No newly created native slide references a v2 precomposited JPEG.
 
-A cutout frame is transparent and its adjustable border follows the displayed
-image alpha, not a traced polygon. It does not automatically remove a JPEG
-background upon replacement; supply a transparent PNG/WebP for that behavior.
-Tests decode PNG alpha samples and verify that these layers have neither a
-polygon mask nor a composite source region. Other pages retain their original
-photo window masks pending individual art review; they are not certified as
-background-removed cutouts.
+- **Blue Journal:** cloud, person, notebook, cup, phone, hydrangea, and laptop
+  cutouts; clean sky, coastal, portrait and desk photos in independent frames.
+- **Sage Story:** CRT computer, seated person and botanical sprigs; individual
+  film frames, landscape, foliage and still-life photographs.
+- **Bold Brand:** light bulb, headphone portrait, sunglasses sculpture and
+  laptop isolated; clean night-office photo; native dimensional speech bubble.
+- **Night Scrapbook:** separate hand/cup, headphone portrait, instant camera,
+  alarm clock, travel documents, croissant/plate, reader and books; existing
+  complete clean photographic backgrounds.
+- **Orange Editorial:** four independent fashion photographs (pink outfit,
+  red shoes, sunglasses, orange outfit); other pages remain native graphics.
+- **Holiday Luxe:** fir branch, tree, wrapped gifts and product still life;
+  separate portrait, skincare and interior photos; editable native gold
+  ornaments instead of polygon-cropped photographs.
+
+Generated subject prompts specify the original editorial mood, materials,
+pose or viewing angle, full isolated object, alpha transparency with fine
+edges and holes, no exterior matte, rectangle or baked sticker outline.
+Scene prompts explicitly request one clean standalone photograph, no text or
+graphics. The 4 remaining polygon masks are intentional torn-paper or angled
+photo apertures, not object or person silhouettes. The `photoFrame` helper
+reconstructs a rectangular rotated frame from the four intended corners.
+
+Cutout frames are transparent and their adjustable border follows rendered
+alpha, not a traced polygon. A contain fit preserves actual subject aspect
+ratio rather than distorting the picture in its placement box. Replacing a
+cutout with an opaque JPEG does not automatically remove its background;
+use transparent PNG/WebP. Existing drafts continue resolving v2/v3/v4 IDs.
+
+Native model regression: 36 pages, 90 editable text elements, 287 editable
+shapes including 274 vector layers, 71 independent photo layers including
+40 actual transparent cutouts, 4 intentional photo apertures. Tests decode
+every distinct cutout's PNG alpha and prohibit legacy composite-backed photo
+layers for new designs. In addition, geometry, editing, ratio conversion,
+duplication, insertion, replacement and migration remain covered.

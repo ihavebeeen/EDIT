@@ -438,5 +438,5 @@ export function placeAsset(
 export const replaceImageLayer = (d: Draft, slideId: string, layerId: string, media: Media): Draft =>
   change(addMedia(d,[media]),slideId,s=>({...s,floating:s.floating.map(l=>
     l.id===layerId&&isImageLayer(l)&&!l.locked&&!l.hidden
-      ? {...l,assetId:media.id,crop:{...defaultCrop},sourceRegion:undefined} : l
+      ? {...l,assetId:media.id,crop:{...defaultCrop,fit:l.frame?.cutout?"contain":"cover"},sourceRegion:undefined} : l
   )}));

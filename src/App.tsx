@@ -2114,7 +2114,7 @@ export default function App() {
                         </label>
                         {selectedLayer.mask && <div className="layer-tools"><button className="button secondary" onClick={()=>layerChange(selectedLayer.id,{mask:null})}>사진 마스크 해제</button></div>}
                         {selectedLayer.frame && !selectedLayer.mask && <>
-                          <button className="button secondary full" aria-pressed={!!selectedLayer.frame.cutout} onClick={()=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,cutout:!selectedLayer.frame!.cutout}})}>투명 사진 배경 · {selectedLayer.frame.cutout?"켜짐":"꺼짐"}</button>
+                          <button className="button secondary full" aria-pressed={!!selectedLayer.frame.cutout} onClick={()=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,cutout:!selectedLayer.frame!.cutout},crop:{...(selectedLayer.crop??legacyCrop),fit:selectedLayer.frame!.cutout?"cover":"contain"}})}>투명 사진 배경 · {selectedLayer.frame.cutout?"켜짐":"꺼짐"}</button>
                           {selectedLayer.frame.cutout ? <p className="layer-control-note">투명 PNG/WebP의 실제 외곽선을 사용합니다. 일반 JPG의 배경을 자동 제거하지는 않습니다.</p> :
                             <Range label="프레임 곡률" value={selectedLayer.frame.radius} min={0} max={520} onChange={radius=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,radius}})} begin={begin} end={end}/>}
                           <Range label={selectedLayer.frame.cutout?"누끼 테두리":"프레임 테두리"} value={selectedLayer.frame.borderWidth} min={0} max={60} onChange={borderWidth=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderWidth}})} begin={begin} end={end}/>
@@ -2136,7 +2136,7 @@ export default function App() {
                               crop: {
                                 ...(selectedLayer.crop ?? legacyCrop),
                                 x,
-                                fit: "cover",
+                                fit: selectedLayer.frame?.cutout ? "contain" : "cover",
                               },
                             })
                           }
@@ -2154,7 +2154,7 @@ export default function App() {
                               crop: {
                                 ...(selectedLayer.crop ?? legacyCrop),
                                 y,
-                                fit: "cover",
+                                fit: selectedLayer.frame?.cutout ? "contain" : "cover",
                               },
                             })
                           }
@@ -2173,7 +2173,7 @@ export default function App() {
                               crop: {
                                 ...(selectedLayer.crop ?? legacyCrop),
                                 zoom,
-                                fit: "cover",
+                                fit: selectedLayer.frame?.cutout ? "contain" : "cover",
                               },
                             })
                           }
@@ -2184,7 +2184,7 @@ export default function App() {
                           className="button secondary full"
                           onClick={() =>
                             layerChange(selectedLayer.id, {
-                              crop: { x: 50, y: 50, zoom: 1, fit: "cover" },
+                              crop: { x: 50, y: 50, zoom: 1, fit: selectedLayer.frame?.cutout ? "contain" : "cover" },
                             })
                           }
                         >

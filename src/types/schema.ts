@@ -40,7 +40,7 @@ export type Crop = {
   x: number;
   y: number;
   zoom: number;
-  fit: "cover" | "fill";
+  fit: "cover" | "fill" | "contain";
 };
 export const shapeKinds = [
   "speech",
