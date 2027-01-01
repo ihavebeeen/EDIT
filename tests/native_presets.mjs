@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { inflateSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import ts from "typescript";
@@ -19,7 +20,30 @@ function load(file){
 const {builtInPresets,makePresetDraft}=load(path.join(root,"src/lib/carouselPresets.ts"));
 const cmd=load(path.join(root,"src/store/commands.ts"));
 const {isImageLayer,migrateDraft,blankSlide,fontFamilies}=load(path.join(root,"src/types/schema.ts"));
-const {presetPhotoPath,presetPhotoId,presetSceneId,PRESET_PAGE_COUNT}=load(path.join(root,"src/lib/presetPhotography.ts"));
+const {presetPhotoPath,presetPhotoId,presetSceneId,presetCutoutId,cutoutNames,PRESET_PAGE_COUNT}=load(path.join(root,"src/lib/presetPhotography.ts"));
+// Decode PNG scanline filters solely to check that alpha is real, not a baked-in
+// black/white/checkerboard background or a fully opaque RGBA image.
+function pngAlphaCounts(bytes){
+  const w=bytes.readUInt32BE(16),h=bytes.readUInt32BE(20);
+  assert.equal(bytes[24],8);assert.equal(bytes[25],6);assert.equal(bytes[28],0);
+  const chunks=[];let off=8;
+  while(off<bytes.length){const len=bytes.readUInt32BE(off),type=bytes.toString("ascii",off+4,off+8);
+    if(type==="IDAT")chunks.push(bytes.subarray(off+8,off+8+len));off+=12+len;}
+  const raw=inflateSync(Buffer.concat(chunks)),stride=w*4;
+  const p=(a,b,c)=>{const z=a+b-c,pa=Math.abs(z-a),pb=Math.abs(z-b),pc=Math.abs(z-c);return pa<=pb&&pa<=pc?a:pb<=pc?b:c;};
+  let prior=Buffer.alloc(stride),clear=0,solid=0,partial=0,nearOpaque=0;
+  for(let y=0;y<h;y++){
+    const f=raw[y*(stride+1)];assert(f<=4);
+    const row=Buffer.alloc(stride);
+    for(let x=0;x<stride;x++){
+      const a=x>=4?row[x-4]:0,b=prior[x],c=x>=4?prior[x-4]:0;
+      row[x]=(raw[y*(stride+1)+1+x]+(f===0?0:f===1?a:f===2?b:f===3?Math.floor((a+b)/2):p(a,b,c)))&255;
+      if(x%4===3){if(row[x]>=240)nearOpaque++;if(row[x]===0)clear++;else if(row[x]===255)solid++;else partial++;}
+    }
+    prior=row;
+  }
+  return {clear,solid,partial,nearOpaque,total:w*h};
+}
 assert.equal(builtInPresets.length,6);
 const ids=new Set();
 let total=0,frames=0,shapes=0,texts=0,vectors=0,masks=0;
@@ -43,14 +67,25 @@ for(const preset of builtInPresets){
       if(layer.kind==="text"){texts++; assert(layer.autoFit); assert(layer.text.length);assert.equal(layer.rotation,0);assert(fontFamilies.includes(layer.textStyle.fontFamily));assert(layer.textStyle.lineHeight>=.9);}
       else if(layer.kind==="shape"){shapes++;assert(layer.shape.kind);if(layer.shape.artwork){vectors++;assert(layer.name);assert(/^[MLHVQCZASTE0-9. ,\s+-]+$/i.test(layer.shape.artwork.path));assert(!/url|<|>/i.test(layer.shape.artwork.path));}}
       else {
-        frames++;assert(layer.assetId===presetPhotoId(preset.id,index)||layer.assetId===presetSceneId(index));
-        assert(layer.frame&&layer.name&&layer.sourceRegion);
-        const r=layer.sourceRegion;assert(r.x>=0&&r.y>=0&&r.width>0&&r.height>0&&r.x+r.width<=1.00001&&r.y+r.height<=1.00001);
-        if(layer.mask){masks++;assert(layer.mask.points.length>=3);assert(layer.mask.points.every(p=>p.x>=-1e-9&&p.y>=-1e-9&&p.x<=1+1e-9&&p.y<=1+1e-9));}
-        // No full composite slide may be placed as a full-bleed photo. Only
-        // clean night scenes and genuine office photography are exceptions.
-        if(layer.width===1080&&layer.height===1350&&r.width===1&&r.height===1)assert(layer.assetId===presetSceneId(index)||(preset.id==="bold-brand"&&index===1));
-        const photo=presetPhotoPath(layer.assetId);assert(photo);const bytes=fs.readFileSync(path.join(root,"public",photo));assert(bytes.length>5000);assert.equal(bytes[0],0xff);assert.equal(bytes[1],0xd8);
+        frames++;
+        const isCutout=cutoutNames.some(name=>layer.assetId===presetCutoutId(name));
+        assert(layer.assetId===presetPhotoId(preset.id,index)||layer.assetId===presetSceneId(index)||isCutout);
+        assert(layer.frame&&layer.name);
+        const photo=presetPhotoPath(layer.assetId);assert(photo);
+        const bytes=fs.readFileSync(path.join(root,"public",photo));assert(bytes.length>5000);
+        if(isCutout){
+          assert(layer.frame.cutout&&layer.lockAspect);
+          assert(!layer.mask&&!layer.sourceRegion,"True cutouts must not use a polygon or source-art crop");
+          assert.equal(bytes.subarray(1,4).toString(),"PNG");
+          const alpha=pngAlphaCounts(bytes);
+          assert(alpha.clear>alpha.total*.05&&alpha.nearOpaque>alpha.total*.12&&alpha.partial>100,"Cutout PNG must contain both real transparent pixels and opaque subject, plus antialiased edges");
+        }else{
+          assert(layer.sourceRegion);
+          const r=layer.sourceRegion;assert(r.x>=0&&r.y>=0&&r.width>0&&r.height>0&&r.x+r.width<=1.00001&&r.y+r.height<=1.00001);
+          if(layer.mask){masks++;assert(layer.mask.points.length>=3);assert(layer.mask.points.every(p=>p.x>=-1e-9&&p.y>=-1e-9&&p.x<=1+1e-9&&p.y<=1+1e-9));}
+          if(layer.width===1080&&layer.height===1350&&r.width===1&&r.height===1)assert(layer.assetId===presetSceneId(index)||(preset.id==="bold-brand"&&index===1));
+          assert.equal(bytes[0],0xff);assert.equal(bytes[1],0xd8);
+        }
       }
     }
   }
@@ -182,13 +217,17 @@ for(const theme of builtInPresets){
   }
 }
 assert.equal(reviewedPages,36);assert.equal(photoSlots,frames);
-const {photoClip,validSourceRegion,sourceWindow}=load(path.join(root,"src/lib/photoWindow.ts"));
-const masked=makePresetDraft("blue-journal").slides[0].floating.find(l=>l.mask);
+const {photoClip,validSourceRegion,sourceWindow,photoFrameStyle}=load(path.join(root,"src/lib/photoWindow.ts"));
+const masked=makePresetDraft("blue-journal").slides[1].floating.find(l=>l.mask);
 assert(masked&&photoClip(masked).startsWith("polygon("));assert(validSourceRegion(masked.sourceRegion));
 assert.equal(sourceWindow({x:.25,y:.5,width:.5,height:.5}).left,"-50%");
 assert.equal(validSourceRegion({x:1,y:0,width:1,height:1}),undefined);
-const maskDraft=makePresetDraft("blue-journal"), maskedLayer=maskDraft.slides[0].floating.find(l=>l.mask);
-assert.equal(cmd.updateFloatingElement(maskDraft,maskDraft.slides[0].id,maskedLayer.id,{mask:null}).slides[0].floating.find(l=>l.id===maskedLayer.id).mask,undefined);
+const maskDraft=makePresetDraft("blue-journal"), maskedLayer=maskDraft.slides[1].floating.find(l=>l.mask);
+assert.equal(cmd.updateFloatingElement(maskDraft,maskDraft.slides[1].id,maskedLayer.id,{mask:null}).slides[1].floating.find(l=>l.id===maskedLayer.id).mask,undefined);
+const cutoutLayers=makePresetDraft("blue-journal").slides.slice(0,2).flatMap(s=>s.floating.filter(l=>l.frame?.cutout));
+assert.equal(cutoutLayers.length,5);
+for(const l of cutoutLayers){assert.equal(photoClip(l),undefined);assert.equal(photoFrameStyle(l).background,"transparent");assert.equal(photoFrameStyle(l).border,"none");}
+assert(photoFrameStyle(cutoutLayers.find(l=>l.name.includes("인물"))).filter.includes("drop-shadow("));
 const sampleReview=compositionSlide({...original.slides[0],photo:{...original.slides[0].photo,assetId:"test-private-photo"}});
 assert.equal(sampleReview.photo.assetId,"");
 console.log("Design gates: 36 native pages, layered SVG/photographic designs, safe text bounds, no text collisions, non-destructive geometric review.");

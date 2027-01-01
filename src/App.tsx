@@ -2114,9 +2114,11 @@ export default function App() {
                         </label>
                         {selectedLayer.mask && <div className="layer-tools"><button className="button secondary" onClick={()=>layerChange(selectedLayer.id,{mask:null})}>사진 마스크 해제</button></div>}
                         {selectedLayer.frame && !selectedLayer.mask && <>
-                          <Range label="프레임 곡률" value={selectedLayer.frame.radius} min={0} max={520} onChange={radius=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,radius}})} begin={begin} end={end}/>
-                          <Range label="프레임 테두리" value={selectedLayer.frame.borderWidth} min={0} max={60} onChange={borderWidth=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderWidth}})} begin={begin} end={end}/>
-                          <label className="color-row"><span>프레임 배경색</span><input type="color" aria-label="프레임 배경색" value={selectedLayer.frame.background} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,background:e.target.value}})}/></label>
+                          <button className="button secondary full" aria-pressed={!!selectedLayer.frame.cutout} onClick={()=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,cutout:!selectedLayer.frame!.cutout}})}>투명 사진 배경 · {selectedLayer.frame.cutout?"켜짐":"꺼짐"}</button>
+                          {selectedLayer.frame.cutout ? <p className="layer-control-note">투명 PNG/WebP의 실제 외곽선을 사용합니다. 일반 JPG의 배경을 자동 제거하지는 않습니다.</p> :
+                            <Range label="프레임 곡률" value={selectedLayer.frame.radius} min={0} max={520} onChange={radius=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,radius}})} begin={begin} end={end}/>}
+                          <Range label={selectedLayer.frame.cutout?"누끼 테두리":"프레임 테두리"} value={selectedLayer.frame.borderWidth} min={0} max={60} onChange={borderWidth=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderWidth}})} begin={begin} end={end}/>
+                          {!selectedLayer.frame.cutout&&<label className="color-row"><span>프레임 배경색</span><input type="color" aria-label="프레임 배경색" value={selectedLayer.frame.background} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,background:e.target.value}})}/></label>}
                           <label className="color-row"><span>프레임 테두리색</span><input type="color" aria-label="프레임 테두리색" value={selectedLayer.frame.borderColor} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderColor:e.target.value}})}/></label>
                         </>}
                         <div className="layer-tools">

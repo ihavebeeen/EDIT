@@ -114,7 +114,7 @@ export default function TemplateLibrary({initialTab,initialTheme,initialMode,onA
   return <div className="template-gallery" ref={container}>
     {error&&<p role="alert" className="gallery-error">{error}</p>}
     {!theme?<>
-      <div className="gallery-heading"><div><h3>템플릿 선택</h3><p>마음에 드는 디자인을 고른 다음 필요한 페이지를 선택하세요.</p></div><span>{themes.length}종</span></div>
+      <div className="gallery-heading"><div><h3>템플릿 선택</h3><p>마음에 드는 디자인을 고른 다음 필요한 페이지를 선택하세요.</p></div><span>{shown.length}종</span></div>
       <div className="preset-tabs" aria-label="템플릿 분류">
         {([["all","전체"],["built-in","디자인틱"],["penpot","내 디자인"]] as const).map(([key,name])=><button key={key} aria-pressed={tab===key} onClick={()=>setTab(key)}>{name}</button>)}
       </div>

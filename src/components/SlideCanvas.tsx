@@ -25,7 +25,7 @@ import { textRuns, rebaseMarks } from "../lib/richText";
 import { ensureFontStyles } from "../lib/fontLoader";
 import { textCSS } from "../lib/textStyle";
 import { legacyCrop } from "../types/schema";
-import { validSourceRegion, photoClip, sourceWindow } from "../lib/photoWindow";
+import { validSourceRegion, photoClip, sourceWindow, photoFrameStyle } from "../lib/photoWindow";
 import { Move, ImagePlus } from "lucide-react";
 
 export type CanvasHandlers = {
@@ -732,7 +732,7 @@ function SlideCanvas({
               opacity={l.opacity}
             />
           ) : (
-            <div className="layer-image-crop" style={{ opacity:l.opacity,clipPath:photoClip(l), ...(l.frame ? { background:l.frame.background, borderRadius:l.frame.radius, border:l.frame.borderWidth+"px solid "+l.frame.borderColor } : {}), transform: `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` }}>
+            <div className="layer-image-crop" style={{ opacity:l.opacity,clipPath:photoClip(l), ...photoFrameStyle(l), transform: `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` }}>
               {urls[l.assetId] ? (() => {
                 const r=validSourceRegion(l.sourceRegion),crop=l.crop??legacyCrop;
                 const origin=crop.x+"% "+crop.y+"%";

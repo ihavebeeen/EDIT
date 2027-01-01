@@ -123,3 +123,23 @@ exported slides. It is not an automated aesthetic score or a design generator.
 
 Design choices apply to new template applications. Previously saved drafts
 remain intact; use the same theme's page replacement to adopt the new design.
+
+## True photographic cutouts (Blue Journal, pages 1–2)
+
+Do not describe a polygon clipped from a precomposited image as background
+removal. On these two pages photographs now use separate, actually transparent
+RGBA PNGs; the person/laptop, clouds, notebook/pen, cup and smartphone are five
+independently replaceable layers. The built-in image generator regenerated each
+from its original v2 photographic composition: isolate the named subject,
+preserve its pose/angle, material and lighting, remove all the surrounding
+graphics/photographic background, retain fine alpha edges without a matte,
+old sticker outline, or canvas background. Image assets live under
+`public/presets/v4/` (versioned, so existing drafts are unchanged).
+
+A cutout frame is transparent and its adjustable border follows the displayed
+image alpha, not a traced polygon. It does not automatically remove a JPEG
+background upon replacement; supply a transparent PNG/WebP for that behavior.
+Tests decode PNG alpha samples and verify that these layers have neither a
+polygon mask nor a composite source region. Other pages retain their original
+photo window masks pending individual art review; they are not certified as
+background-removed cutouts.

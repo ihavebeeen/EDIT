@@ -1,6 +1,6 @@
 import { uid, defaultCrop, type Slide, type ShapeLayer, type ImageLayer, type ShapeProps, type VectorArtwork, type Point } from "../types/schema";
 import { shapeDefaults } from "./shapeGeometry";
-import { presetPhotoId, presetSceneId, type PhotoPresetId } from "./presetPhotography";
+import { presetPhotoId, presetSceneId, presetCutoutId, type PhotoPresetId, type CutoutName } from "./presetPhotography";
 
 type Box=[number,number,number,number];
 type P=[number,number];
@@ -60,6 +60,13 @@ function photo(s:Slide,id:PhotoPresetId,i:number,name:string,src:Box,dest:Box=sr
     frame:{background:"#171412",borderColor:"#171412",borderWidth:0,radius:0}};
   s.floating.push(l);return l;
 }
+/** Genuine alpha-based cutouts: editable photographs with no cropped source-art residue. */
+function alphaPhoto(s:Slide,key:CutoutName,name:string,b:Box,outline=0,rotation=0){
+  const l:ImageLayer={...g(name,b,rotation),kind:"image",assetId:presetCutoutId(key),
+    crop:{...defaultCrop,fit:"fill"},lockAspect:true,
+    frame:{background:"#FFFFFF",borderColor:"#FFFEFA",borderWidth:outline,radius:0,cutout:true}};
+  s.floating.push(l);return l;
+}
 function cut(s:Slide,id:PhotoPresetId,i:number,name:string,points:P[],outline=0,outlineColor=white,shadow=5){
   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y;
   const b:Box=[x,y,w,h];
@@ -98,20 +105,21 @@ function blueArt(s:Slide,i:number){
   const id="blue-journal";
   if(i===0){
     ground(s,"#275B9C","#17396B","print");
-    photo(s,id,i,"푸른 하늘 사진",[0,61,28,39],[0,61,45,39],0,[{x:0,y:.03},{x:.4,y:.13},{x:.8,y:.42},{x:1,y:1},{x:0,y:1}]);
+    alphaPhoto(s,"blue-cloud","구름 누끼 사진",[-9,62,90,40]);
     sheet(s,"찢은 노트 모서리",[-7,-7,48,23],paper,-15,2,poly([[0,0],[100,0],[99,31],[84,36],[73,48],[55,60],[33,74],[20,92],[0,100]]));
     for(let j=0;j<5;j++)ellipse(s,"노트 펀칭",[1+j*7,10-j*2.1,2.6,2.1],"#275B9C");
     star(s,88,4,7,6);sparkle(s,94,11,2,2);
     line(s,"별 꼬리",[72,8,18,7],white,"M0 980Q460 260 1000 40",4);
-    cut(s,id,i,"노트북을 든 인물 사진",[[100,100],[31,100],[37,94],[44,87],[48,79],[46,72],[45,69],[61,73],[62,65],[68,58],[70,53],[67,47],[69,44],[74,42],[80,41],[85,42],[91,43],[96,48],[99,53],[100,57]],10);
+    alphaPhoto(s,"blue-person","노트북을 든 인물 · 투명 누끼",[35,40,65,65],5);
   }else if(i===1){
     ground(s,paper);pattern(s,"파란 체크 노트",[0,0,100,100],paper,"#8FA6C7","grid",48);
     photo(s,id,i,"하늘 사진 모서리",[77,0,23,18],[65,0,35,18],0,[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:.6,y:.62},{x:.35,y:.35}]);
     for(let j=0;j<4;j++)ellipse(s,"노트 펀칭",[38+j*7,0+j*.9,3,2.6],royal);
-    pattern(s,"블루 직물",[60,50,52,56],"#B8C5D7","#3E628B","stripe",90,{},royal);
-    cut(s,id,i,"실제 노트와 펜",[[34,71],[40,66],[62,63],[78,61],[87,72],[99,100],[39,100]],0);
-    cut(s,id,i,"아이스 커피 사진",[[68,44],[72,42],[84,42],[91,45],[94,52],[94,59],[87,64],[77,64],[70,59],[69,52]],0);
-    cut(s,id,i,"스마트폰 사진",[[82,66],[90,63],[100,72],[100,98],[94,97],[78,73]],0);
+    art(s,"비스듬한 블루 직물",[25,31,78,73],"#CAD3E2",poly([[100,0],[100,100],[0,100],[0,67]]),
+      {pattern:"stripe",patternSize:86,...texture("fabric",.55)},"#41689E",2,royal);
+    alphaPhoto(s,"blue-notebook","노트와 펜 · 투명 누끼",[32,61,77,48]);
+    alphaPhoto(s,"blue-coffee","아이스 커피 · 투명 누끼",[63,42,38,28]);
+    alphaPhoto(s,"blue-phone","스마트폰 · 투명 누끼",[75,64,29,30]);
   }else if(i===2){
     ground(s,royal,"#15376C","print");
     photo(s,id,i,"하늘 조각",[69,0,31,22],[69,0,31,22],0,[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:.5,y:.62},{x:.15,y:.32}]);
