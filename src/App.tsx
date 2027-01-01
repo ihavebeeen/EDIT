@@ -74,7 +74,7 @@ import { sameJson } from "./lib/jsonEqual";
 import AssetLibrary, { ShapeLibrary } from "./components/AssetLibrary";
 import TemplateLibrary from "./components/TemplateLibrary";
 import PrivateCloudPanel from "./components/PrivateCloudPanel";
-import { downloadPrivatePack, localPrivatePackReady } from "./lib/privateCloud";
+import { downloadPrivatePack, downloadHostedPack, HOSTED_PRIVATE, localPrivatePackReady } from "./lib/privateCloud";
 import { loadPenpotTemplate, importPenpotTemplates, type TemplateInfo } from "./lib/penpotTemplates";
 import TextInspector from "./components/TextInspector";
 import RichTextInspector from "./components/RichTextInspector";
@@ -200,6 +200,8 @@ export default function App() {
     [assetStatus, setAssetStatus] = useState(""),
     [templateRevision, setTemplateRevision] = useState(0),
     [privateCloudReady, setPrivateCloudReady] = useState(false),
+    [libraryInitialized, setLibraryInitialized] = useState(false),
+    [hostedCloudError, setHostedCloudError] = useState(""),
     [canvasOver, setCanvasOver] = useState(false),
     [storageBlocked, setStorageBlocked] = useState(false),
     [modal, setModal] = useState<"script" | "drafts" | "export" | "ai" | "templates" | "cloud" | null>(()=>new URLSearchParams(window.location.search).get("connect")==="1" ? "cloud" : null),
@@ -220,6 +222,7 @@ export default function App() {
     redo = useRef<Draft[]>([]),
     catalogRef = useRef<AssetCatalog>({ version: 1, assets: [] }),
     importing = useRef(false),
+    autoPrivateAttempt = useRef(false),
     transaction = useRef<{ base: Draft; recorded: boolean } | null>(null),
     saving = useRef(0),
     active = useRef(true),
@@ -393,6 +396,7 @@ export default function App() {
         } finally {
           importing.current = false;
           setAssetStatus("");
+          setLibraryInitialized(true);
         }
       } catch (e) {
         importing.current = false;
@@ -545,6 +549,16 @@ export default function App() {
     localPrivatePackReady(catalog).then(ready=>{if(live)setPrivateCloudReady(ready);}).catch(()=>{});
     return()=>{live=false;};
   }, [catalog, templateRevision]);
+  useEffect(() => {
+    if(!HOSTED_PRIVATE||!libraryInitialized||!draftId||autoPrivateAttempt.current)return;
+    autoPrivateAttempt.current=true;
+    void (async()=>{
+      try {
+        if(await localPrivatePackReady(catalogRef.current))return;
+        await connectPrivateCloud();
+      }catch(e){setHostedCloudError(e instanceof Error?e.message:"개인 에셋 자동 등록 실패");}
+    })();
+  },[libraryInitialized,draftId]);
   async function registerAssets(
     files: File[],
     mode: ImportMode,
@@ -647,16 +661,19 @@ export default function App() {
       setBusy("");
     }
   }
-  async function connectPrivateCloud(token:string) {
+  async function connectPrivateCloud(token?:string) {
     if(importing.current || busy)throw Error("다른 등록 작업이 끝날 때까지 기다려 주세요.");
     const captured=draftRef.current;
     if(!captured)throw Error("작업실 준비 중입니다.");
     const controller=new AbortController();
     const timeout=window.setTimeout(()=>controller.abort(),120_000);
     importing.current=true;
+    setHostedCloudError("");
     setBusy("개인 비공개 팩 연결 중");
     try {
-      const {file,manifest}=await downloadPrivatePack(token,setBusy,controller.signal);
+      const {file,manifest}=token===undefined&&HOSTED_PRIVATE
+        ? await downloadHostedPack(setBusy,controller.signal)
+        : await downloadPrivatePack(token||"",setBusy,controller.signal);
       importing.current=false;
       await registerAssets([file],"append",false,undefined,true);
       const complete=await localPrivatePackReady(catalogRef.current);
@@ -1187,7 +1204,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v2.2</small>
+            <small>개인 캐러셀 작업실 · v2.3</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -2211,7 +2228,7 @@ export default function App() {
         </Modal>
       )}
       {modal === "cloud" && <Modal title="개인 에셋 동기화" onClose={closeModal}>
-        <PrivateCloudPanel ready={privateCloudReady} busy={!!busy} onConnect={connectPrivateCloud} onTemplates={()=>setModal("templates")}/>
+        <PrivateCloudPanel ready={privateCloudReady} busy={!!busy} onConnect={connectPrivateCloud} onTemplates={()=>setModal("templates")} hostedError={hostedCloudError}/>
       </Modal>}
       {modal === "templates" && (
         <Modal title="Penpot 디자인 템플릿" onClose={closeModal} wide>

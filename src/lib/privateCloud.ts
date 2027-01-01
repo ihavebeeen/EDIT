@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 /**
  * Private, read-only GitHub asset pack. The credential exists only for the
  * current request; never persist it, add it to a URL, log it, or send it to MCP.
@@ -8,6 +9,10 @@ import type { AssetCatalog } from "../types/schema";
 export const PRIVATE_REPO = "ihavebeeen/EDIT-assets";
 export const PRIVATE_PACK_INFO = { assets:529, images:505, graphics:24, templates:13, slides:99 };
 export const PRIVATE_TOKEN_URL = "https://github.com/settings/personal-access-tokens/new?name=Carousel+Studio+assets&description=Read+only+private+asset+pack&target_name=ihavebeeen&expires_in=90&contents=read";
+// The public Pages build never includes the private pack. A separate owner-only
+// hosting build uses its managed identity gateway and same-origin file requests.
+export const HOSTED_PRIVATE = import.meta.env?.VITE_PRIVATE_HOST === "1";
+export const PRIVATE_EDITOR_URL = import.meta.env?.VITE_PRIVATE_EDITOR_URL || "https://carousel-studio-private-auth.easyopal8192.chatgpt.site/";
 const API = "https://api.github.com/repos/" + PRIVATE_REPO;
 const MAX_BYTES = 60 * 1024 * 1024;
 type Part = { path:string; size:number; sha256:string };
@@ -65,23 +70,44 @@ export async function downloadPrivatePack(token:string, progress:(s:string)=>voi
   const raw=await manifestResponse.text();
   if(raw.length>100_000)throw Error("개인 팩 목록 크기 제한");
   const manifest=parseCloudManifest(JSON.parse(raw));
+  return assemblePrivatePack(manifest,part=>request("/contents/"+part.path+suffix,true),progress);
+}
+async function assemblePrivatePack(manifest:CloudManifest, request:(part:Part)=>Promise<Response>,progress:(s:string)=>void) {
   const chunks:ArrayBuffer[]=new Array(manifest.parts.length);
-  let index=0,completed=0,loaded=0;
+  let index=0,completed=0,loaded=0,failed=false;
   const worker=async()=>{
-    while(index<manifest.parts.length){
+    try { while(!failed&&index<manifest.parts.length){
       const i=index++,part=manifest.parts[i];
-      const res=await request("/contents/"+part.path+suffix,true);
+      const res=await request(part);
       const bytes=await res.arrayBuffer();
       if(bytes.byteLength!==part.size || await hash(bytes)!==part.sha256)throw Error("개인 팩 파일 검증 실패");
+      if(failed)return;
       chunks[i]=bytes;completed++;loaded+=bytes.byteLength;
       progress(`개인 팩 다운로드 ${completed}/${manifest.parts.length} · ${Math.round(loaded/manifest.size*100)}%`);
-    }
+    }}catch(e){failed=true;throw e;}
   };
-  await Promise.all(Array.from({length:Math.min(4,manifest.parts.length)},worker));
+  const results=await Promise.allSettled(Array.from({length:Math.min(4,manifest.parts.length)},worker));
+  const rejected=results.find((r):r is PromiseRejectedResult=>r.status==="rejected");
+  if(rejected)throw rejected.reason;
   const zip=new Blob(chunks,{type:"application/zip"});
   if (zip.size!==manifest.size || await hash(await zip.arrayBuffer())!==manifest.sha256)
     throw Error("개인 팩 전체 검증 실패");
   return {file:new File([zip],manifest.name,{type:"application/zip"}),manifest};
+}
+/** The private host's authentication gateway controls access to EVERY pack URL. */
+export async function downloadHostedPack(progress:(s:string)=>void,signal:AbortSignal,baseUrl:string = window.location.href) {
+  const root=new URL("./private-pack/",baseUrl);
+  const request=async(path:string)=>{
+    const res=await fetch(new URL(path,root),{method:"GET",credentials:"same-origin",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal});
+    if(!res.ok)throw Error(res.status===401||res.status===403?"개인 편집기 인증이 필요합니다.":"개인 팩을 불러오지 못했습니다 ("+res.status+").");
+    return res;
+  };
+  progress("개인 에셋 목록 확인 중…");
+  const raw=await (await request("manifest.json")).text();
+  if(raw.length>100_000)throw Error("개인 팩 목록 크기 제한");
+  let manifest:CloudManifest;
+  try { manifest=parseCloudManifest(JSON.parse(raw)); } catch { throw Error("개인 팩 목록을 읽지 못했습니다. 로그인 상태를 확인해 주세요."); }
+  return assemblePrivatePack(manifest,part=>request(part.path),progress);
 }
 export async function localPrivatePackReady(catalog:AssetCatalog) {
   const images=catalog.assets.filter(a=>a.visible&&a.id.startsWith("penpot-img-")).length;

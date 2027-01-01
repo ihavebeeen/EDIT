@@ -6,3 +6,7 @@ dist/
 *.zip
 __pycache__/
 *.pyc
+
+# Never include these in the public GitHub repository.
+private-payload/
+public/private-pack/

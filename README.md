@@ -220,3 +220,12 @@ npm --prefix mcp start
 - 수동 ZIP 가져오기도 그대로 유지됩니다. 새 팩을 다시 동기화하려면 읽기 전용 토큰을 다시 입력합니다.
 - 초안은 기존 정책대로 브라우저별 로컬 저장입니다. 원격 초안 쓰기/공유는 포함하지 않습니다. GitHub API를 통해 비공개 팩을 읽기만 하므로 새로운 백엔드 서버는 불필요합니다.
 - 검증: `node tests/private_cloud.mjs` (모의 비공개 GitHub API, 불변 커밋 고정, SHA-256, 인증 실패, 공개 저장소 거부, 로컬 캐시 확인). 선택적으로 `PRIVATE_PACK_PATH=/path/to/private.zip` 환경변수를 지정하여 실제 팩의 바이트 재조립을 검증합니다.
+
+## v2.3 — 사용자 인증 기반 자동 에셋 등록
+
+- 비공개 편집기: https://carousel-studio-private-auth.easyopal8192.chatgpt.site/ (ChatGPT 소유자 인증 필요)
+- 기존 GitHub Pages 주소와 로컬 초안은 유지합니다. 상단 개인 에셋 버튼에서 비공개 편집기를 열 수 있습니다.
+- 비공개 편집기는 로그인된 소유자에게만 에셋 파일을 제공하며, 최초 실행 시 고정 팩(529개 이미지/그래픽, 13종·99장 디자인)을 자동으로 등록합니다. 이후 로컬 IndexedDB로 재사용됩니다. GitHub PAT는 필요하지 않습니다.
+- GitHub Pages의 기존 읽기 전용 토큰 방식과 직접 ZIP 가져오기는 대체 수단으로 남겨 둡니다. 별도 주소의 초안 및 저장소는 브라우저 보안상 공유되지 않습니다.
+- 일반 `npm run build`는 공개 배포용입니다. **private-payload/, public/private-pack/, 원본 ZIP, API 토큰과 비밀번호는 공개 저장소에 커밋하지 않습니다.** 소유자 단독 접근이 확인된 비공개 호스트 전용 체크아웃에만 팩 원본을 두고 `node scripts/build-private-host.mjs`로 배포물을 생성합니다. 비공개 호스트의 접근 설정을 공개로 변경하지 마세요.
+- `node tests/private_cloud.mjs`로 인증 오류, 무결성 오류, 순서 고정, 자동 등록용 팩 다운로드 및 오프라인 준비 상태를 테스트합니다.

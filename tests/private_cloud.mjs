@@ -7,7 +7,7 @@ import ts from 'typescript';
 const source=fs.readFileSync(new URL('../src/lib/privateCloud.ts',import.meta.url),'utf8')
   .replace('import { listPenpotTemplates } from "./penpotTemplates";','const listPenpotTemplates=async()=>globalThis.mockDecks||[];');
 const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
-const {downloadPrivatePack,parseCloudManifest,localPrivatePackReady,PRIVATE_PACK_INFO}=await import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
+const {downloadPrivatePack,downloadHostedPack,parseCloudManifest,localPrivatePackReady,PRIVATE_PACK_INFO}=await import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
 const data=process.env.PRIVATE_PACK_PATH?fs.readFileSync(process.env.PRIVATE_PACK_PATH):Buffer.from('synthetic private asset pack bytes for checksum test');
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const parts=[];const bytes=[];const size=process.env.PRIVATE_PACK_PATH?1024*1024:12;
@@ -42,8 +42,25 @@ mode='denied';await assert.rejects(()=>downloadPrivatePack(token,()=>{},new Abor
 mode='public';await assert.rejects(()=>downloadPrivatePack(token,()=>{},new AbortController().signal),/비공개/);
 mode='corrupt';await assert.rejects(()=>downloadPrivatePack(token,()=>{},new AbortController().signal),/검증 실패/);
 await assert.rejects(()=>downloadPrivatePack('ghp_dummy',()=>{},new AbortController().signal),/토큰/);
+// Managed private hosting: no PAT, no cross-origin credentials, and no redirects.
+mode='success';requests=0;
+globalThis.fetch=async(url,options)=>{
+ requests++; assert.equal(url.origin,'https://private.example');
+ assert.equal(options.credentials,'same-origin');assert.equal(options.redirect,'error');assert.equal(options.cache,'no-store');
+ assert.equal(options.headers,undefined);
+ if(mode==='denied')return new Response('',{status:403});
+ if(url.pathname==='/private-pack/manifest.json')return new Response(mode==='html'?'<html>Sign in</html>':JSON.stringify(manifest));
+ const i=Number(url.pathname.match(/^\/private-pack\/pack\/part-(\d+)\.bin$/)?.[1]);
+ assert.ok(Number.isInteger(i));
+ return new Response(mode==='corrupt'&&i===0?new Uint8Array(bytes[i].length):bytes[i]);
+};
+const hosted=await downloadHostedPack(()=>{},new AbortController().signal,'https://private.example/?utm_source=chatgpt');
+assert.equal(sha(Buffer.from(await hosted.file.arrayBuffer())),sha(data));assert.equal(requests,parts.length+1);
+mode='denied';await assert.rejects(()=>downloadHostedPack(()=>{},new AbortController().signal,'https://private.example/'),/인증/);
+mode='html';await assert.rejects(()=>downloadHostedPack(()=>{},new AbortController().signal,'https://private.example/'),/로그인/);
+mode='corrupt';await assert.rejects(()=>downloadHostedPack(()=>{},new AbortController().signal,'https://private.example/'),/검증 실패/);
 const assets=Array.from({length:505},(_,i)=>({id:'penpot-img-'+i,visible:true})).concat(Array.from({length:24},(_,i)=>({id:'penpot-png-'+i,visible:true})));
 globalThis.mockDecks=Array.from({length:13},(_,i)=>({count:i===0?15:7}));
 assert.equal(await localPrivatePackReady({version:1,assets}),true);
 assert.equal(await localPrivatePackReady({version:1,assets:assets.slice(0,-1)}),false);
-console.log('PASS: private repo check, pinned commit, '+parts.length+' chunks, SHA-256, invalid token/public repo/corruption rejection, offline readiness');
+console.log('PASS: private repo, owner-hosted pack, '+parts.length+' chunks, SHA-256, authentication/corruption rejection, offline readiness');
