@@ -14,8 +14,16 @@ export function resolvedFieldStyle(slide: Slide, field: Field): TextStyle {
     ...slide.fieldStyles?.[field],
   };
 }
+const fontStacks: Record<NonNullable<TextStyle["fontFamily"]>, string> = {
+  sans: "var(--font)",
+  serif: 'Georgia, "Times New Roman", "Noto Serif KR", "Batang", serif',
+  display: 'Impact, "Arial Black", "Pretendard Variable", sans-serif',
+  mono: '"Courier New", monospace',
+  rounded: '"Arial Rounded MT Bold", "Trebuchet MS", "Pretendard Variable", sans-serif',
+  script: '"Brush Script MT", "Apple Chancery", "Segoe Script", Georgia, cursive',
+};
 export function textCSS(s: Partial<TextStyle> = {}): CSSProperties {
-  return { fontSize: s.fontSize, fontWeight: s.fontWeight, color: s.color,
+  return { fontFamily: s.fontFamily ? fontStacks[s.fontFamily] : undefined, fontSize: s.fontSize, fontWeight: s.fontWeight, color: s.color,
     textAlign: s.align, letterSpacing: s.letterSpacing, lineHeight: s.lineHeight,
     fontStyle: s.italic === undefined ? undefined : s.italic ? "italic" : "normal",
     textDecoration: s.underline === undefined ? undefined : s.underline ? "underline" : "none",

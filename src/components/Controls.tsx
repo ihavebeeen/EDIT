@@ -11,6 +11,7 @@ export const layoutNames: Record<Layout, string> = {
   list: "리스트",
   quote: "인용",
   outro: "마무리",
+  freeform: "자유 배치",
 };
 export function LayoutIcon({ layout }: { layout: Layout }) {
   return (

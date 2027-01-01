@@ -271,6 +271,50 @@ function ShapeGraphic({
     );
   } else if (p.kind === "circle")
     graphic = <ellipse cx={cx} cy={cy} rx={w / 2} ry={h / 2} {...paint} />;
+  else if (p.kind === "paper") {
+    // A deterministic, coordinate-space torn edge; remains a normal editable shape.
+    const edge = (ax:number, ay:number, bx:number, by:number, side:number) => {
+      const len = Math.hypot(bx-ax,by-ay);
+      const count = Math.max(3,Math.min(32,Math.round(len/38)));
+      const depth = Math.min(15, w/12,h/12);
+      return Array.from({length:count},(_,i)=>{
+        const t=i/count, jitter=i===0?0:depth*(0.18+((i*13+side*7)%11)/13);
+        return {x:ax+(bx-ax)*t-(by-ay)/len*jitter,y:ay+(by-ay)*t+(bx-ax)/len*jitter};
+      });
+    };
+    const points=[...edge(x,y,x+w,y,1),...edge(x+w,y,x+w,y+h,2),...edge(x+w,y+h,x,y+h,3),...edge(x,y+h,x,y,4)];
+    graphic=<polygon points={points.map(point).join(" ")} {...paint}/>;
+  } else if (p.kind === "scallop") {
+    const depth=Math.min(38,w/8,h/8);
+    const nx=Math.max(2,Math.round(w/(depth*2))),ny=Math.max(2,Math.round(h/(depth*2)));
+    let path=`M ${x} ${y+depth}`;
+    for(let i=0;i<nx;i++){const a=x+w*i/nx,z=x+w*(i+1)/nx;path+=` Q ${(a+z)/2} ${y-depth} ${z} ${y+depth}`;}
+    for(let i=0;i<ny;i++){const a=y+depth+(h-2*depth)*i/ny,z=y+depth+(h-2*depth)*(i+1)/ny;path+=` Q ${x+w+depth} ${(a+z)/2} ${x+w} ${z}`;}
+    for(let i=0;i<nx;i++){const a=x+w-w*i/nx,z=x+w-w*(i+1)/nx;path+=` Q ${(a+z)/2} ${y+h+depth} ${z} ${y+h-depth}`;}
+    for(let i=0;i<ny;i++){const a=y+h-depth-(h-2*depth)*i/ny,z=y+h-depth-(h-2*depth)*(i+1)/ny;path+=` Q ${x-depth} ${(a+z)/2} ${x} ${z}`;}
+    graphic=<path d={path+" Z"} {...paint}/>;
+  } else if (p.kind === "arch") {
+    const r=Math.min(w/2,h);
+    graphic=<path d={`M ${x} ${y+h} V ${y+r} Q ${x} ${y} ${cx} ${y} Q ${x+w} ${y} ${x+w} ${y+r} V ${y+h} Z`} {...paint}/>;
+  } else if (p.kind === "sparkle") {
+    graphic=<path d={`M ${cx} ${y} Q ${cx+w*.09} ${cy-h*.09} ${x+w} ${cy} Q ${cx+w*.09} ${cy+h*.09} ${cx} ${y+h} Q ${cx-w*.09} ${cy+h*.09} ${x} ${cy} Q ${cx-w*.09} ${cy-h*.09} ${cx} ${y} Z`} {...paint}/>;
+  } else if (["grid","checker","plaid"].includes(p.kind)) {
+    // Render patterns as a single normal layer, without importing or rasterizing an asset.
+    const step=Math.max(24,Math.min(120,p.radius||60),w/45,h/45);
+    let path="";
+    for(let xx=x;xx<x+w;xx+=step) {
+      if(p.kind==="checker") {
+        for(let yy=y;yy<y+h;yy+=step) if((Math.round((xx-x)/step)+Math.round((yy-y)/step))%2===0)
+          path+=`M${xx} ${yy}h${Math.min(step,x+w-xx)}v${Math.min(step,y+h-yy)}h-${Math.min(step,x+w-xx)}Z`;
+      } else path+=`M${xx} ${y}v${h}`;
+    }
+    if(p.kind!=="checker")for(let yy=y;yy<y+h;yy+=step)path+=`M${x} ${yy}h${w}`;
+    graphic=<g><rect x={x} y={y} width={w} height={h} fill={p.fill}/>
+      {p.kind==="checker" ? <path d={path} fill={p.stroke}/> :
+        <><path d={path} fill="none" stroke={p.stroke} strokeWidth={Math.max(1,p.strokeWidth)} opacity={p.kind==="plaid"?.8:.7}/>
+        {p.kind==="plaid"&&<path d={path} fill="none" stroke={p.textColor} strokeWidth={Math.max(2,p.strokeWidth/4)} opacity=".7"/>}</>}
+    </g>;
+  }
   else if (p.kind === "triangle")
     graphic = <polygon points={`${cx},${y} ${x + w},${y + h} ${x},${y + h}`} {...paint} />;
   else if (p.kind === "line")

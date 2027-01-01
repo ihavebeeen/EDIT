@@ -9,6 +9,7 @@ export const layouts = [
   "list",
   "quote",
   "outro",
+  "freeform",
 ] as const;
 export type Layout = (typeof layouts)[number];
 export type Field = "title" | "subtitle" | "body" | "keyword";
@@ -52,6 +53,13 @@ export const shapeKinds = [
   "circle",
   "triangle",
   "line",
+  "paper",
+  "scallop",
+  "arch",
+  "sparkle",
+  "grid",
+  "checker",
+  "plaid",
 ] as const;
 export type ShapeKind = (typeof shapeKinds)[number];
 export type ShapeProps = {
@@ -72,6 +80,8 @@ export type ImageLayer = LayerGeometry & {
   crop?: Crop;
   flipX?: boolean;
   flipY?: boolean;
+  /** An empty assetId is a native, replaceable photo frame. */
+  frame?: { background: string; borderColor: string; borderWidth: number; radius: number };
 };
 export type ShapeLayer = LayerGeometry & {
   kind: "shape";
@@ -79,7 +89,10 @@ export type ShapeLayer = LayerGeometry & {
   assetId?: never;
   crop?: never;
 };
+export const fontFamilies = ["sans", "serif", "display", "mono", "rounded", "script"] as const;
+export type FontFamily = (typeof fontFamilies)[number];
 export type TextStyle = {
+  fontFamily?: FontFamily;
   fontSize: number;
   fontWeight: number;
   color: string;
@@ -103,7 +116,7 @@ export type TextLayer = LayerGeometry & {
 };
 export type FloatingElement = ImageLayer | ShapeLayer | TextLayer;
 export type LayerPatch = Partial<Omit<LayerGeometry, "id"> & {
-  crop: Crop; flipX: boolean; flipY: boolean;
+  crop: Crop; flipX: boolean; flipY: boolean; frame: NonNullable<ImageLayer["frame"]>;
 }>;
 export type AlignTarget = "left" | "center-x" | "right" | "top" | "center-y" | "bottom";
 export const isImageLayer = (l: FloatingElement): l is ImageLayer =>
@@ -185,9 +198,9 @@ export const blankSlide = (layout: Layout = "text-only"): Slide => ({
   id: uid(),
   layout,
   content: {
-    title: "제목을 입력하세요",
+    title: layout === "freeform" ? "" : "제목을 입력하세요",
     subtitle: "",
-    body: "본문을 입력하세요.",
+    body: layout === "freeform" ? "" : "본문을 입력하세요.",
     keyword: "",
   },
   style: { ...defaultStyle },

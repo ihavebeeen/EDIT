@@ -73,6 +73,7 @@ import PhotoThumbnail from "./components/PhotoThumbnail";
 import { sameJson } from "./lib/jsonEqual";
 import AssetLibrary, { ShapeLibrary } from "./components/AssetLibrary";
 import TemplateLibrary from "./components/TemplateLibrary";
+import { makePresetDraft, type PresetId } from "./lib/carouselPresets";
 import PrivateCloudPanel from "./components/PrivateCloudPanel";
 import { downloadPrivatePack, downloadHostedPack, HOSTED_PRIVATE, localPrivatePackReady } from "./lib/privateCloud";
 import { loadPenpotTemplate, importPenpotTemplates, type TemplateInfo } from "./lib/penpotTemplates";
@@ -104,7 +105,7 @@ const isEditing = (target: EventTarget | null) =>
 const layerLabel = (l: FloatingElement, draft: Draft) =>
   l.kind === "text" ? "텍스트 · " + (l.text || "빈 텍스트") :
   l.kind === "shape" ? shapeNames[l.shape.kind] + (l.shape.text ? " · " + l.shape.text : "") :
-  draft.media.find(m => m.id === l.assetId)?.name ?? "이미지";
+  draft.media.find(m => m.id === l.assetId)?.name ?? (l.frame ? "사진 프레임" : "이미지");
 
 type MobilePane = "canvas" | "slides" | "media" | "properties";
 type ExportFile = { blob: Blob; name: string; url: string };
@@ -199,6 +200,7 @@ export default function App() {
     [catalog, setCatalog] = useState<AssetCatalog>({ version: 1, assets: [] }),
     [assetStatus, setAssetStatus] = useState(""),
     [templateRevision, setTemplateRevision] = useState(0),
+    [templateStartTab, setTemplateStartTab] = useState<"built-in"|"private">("built-in"),
     [privateCloudReady, setPrivateCloudReady] = useState(false),
     [libraryInitialized, setLibraryInitialized] = useState(false),
     [hostedCloudError, setHostedCloudError] = useState(""),
@@ -228,6 +230,8 @@ export default function App() {
     active = useRef(true),
     fileInput = useRef<HTMLInputElement>(null),
     layerInput = useRef<HTMLInputElement>(null),
+    frameInput=useRef<HTMLInputElement>(null),
+    frameTarget=useRef<{draftId:string;slideId:string;layerId:string}|null>(null),
     viewport = useRef<HTMLDivElement>(null),
     dragged = useRef<number | null>(null),
     saveTimer = useRef<number | undefined>(undefined);
@@ -500,6 +504,10 @@ export default function App() {
       fitResult: (id, size, overflow) => setFitResult(prev => prev?.id === id && prev.size === size && prev.overflow === overflow ? prev : {id, size, overflow}),
       textLayer: (id, text) => edit(d => cmd.updateTextLayer(d, activeSlideId, id, text)),
       photo: (x, y) => edit(d => cmd.updatePhoto(d, activeSlideId, { x, y })),
+      replacePhotoFrame:id=>{
+        frameTarget.current={draftId,slideId:activeSlideId,layerId:id};
+        frameInput.current?.click();
+      },
     };
   }, [draftId, activeSlideId, mutate, selectElement, begin, end, rememberTextRange]);
   function currentTextRange(kind: "field" | "layer", id: string) {
@@ -716,6 +724,11 @@ export default function App() {
     mutate(d => cmd.addTextLayer(d, slide.id, id));
     selectElement({ kind: "layer", id });
   }
+  function addPhotoFrame() {
+    if (!slide) return;
+    const id=uid();mutate(d=>cmd.addPhotoFrame(d,slide.id,id));
+    selectElement({kind:"layer",id});
+  }
   function addPresetShape(kind: ShapeKind) {
     if (!slide) return;
     const id = uid();
@@ -905,7 +918,7 @@ export default function App() {
     const copied = copiedLayer.current, target = slide?.id, current = draftRef.current;
     if (!copied || !target || !current) return;
     try {
-      if (isImageLayer(copied.layer) && !urlsRef.current[copied.layer.assetId]) {
+      if (isImageLayer(copied.layer) && copied.layer.assetId && !urlsRef.current[copied.layer.assetId]) {
         const id = copied.layer.assetId;
         const blob = await db.getBlob(id) ?? await db.getAssetBlob(id);
         if (!blob) throw Error("원본 이미지 없음");
@@ -1017,6 +1030,23 @@ export default function App() {
     } catch (e) {
       toast("초안 목록을 불러올 수 없습니다.");
     }
+  }
+  async function openBuiltInPreset(id:PresetId, append:boolean) {
+    setBusy("캐러셀 프리셋 적용 중…");
+    try {
+      const current=draftRef.current;
+      if(append&&current){
+        const next=makePresetDraft(id,current.height);
+        end();
+        mutate(d=>({...d,slides:[...d.slides,...next.slides]}));
+        selectSlide(next.slides[0].id);
+        setModal(null);
+        toast(next.slides.length+"장 프리셋을 현재 초안에 추가했습니다.");
+      }else{
+        await switchDraft(makePresetDraft(id));
+      }
+    }catch(e){console.error(e);toast("프리셋 적용에 실패했습니다.");}
+    finally{setBusy("");}
   }
   async function openPenpotDesign(info:TemplateInfo) {
     setBusy("Penpot 템플릿 불러오는 중…");
@@ -1339,7 +1369,7 @@ export default function App() {
                     <div className="slide-info">
                       <strong>{layoutNames[s.layout]}</strong>
                       <span>
-                        {s.content.title.replace(/\n/g, " ") || "제목 없음"}
+                        {(s.layout === "freeform" ? (s.floating.filter(l=>l.kind==="text"&&!l.hidden).sort((a,b)=>(b.kind==="text"?b.textStyle.fontSize:0)-(a.kind==="text"?a.textStyle.fontSize:0))[0] as import("./types/schema").TextLayer | undefined)?.text : s.content.title)?.replace(/\n/g, " ") || "제목 없음"}
                       </span>
                       <div
                         className="slide-actions"
@@ -1379,7 +1409,7 @@ export default function App() {
               </div>
               <div className="left-bottom">
                 {!privateCloudReady&&<button className="button primary full template-open" onClick={()=>setModal("cloud")}><CloudDownload size={16}/> 개인 에셋 자동 연결</button>}
-                <button className="button secondary full template-open" onClick={()=>setModal("templates")}><LayoutTemplate size={17}/> Penpot 템플릿</button>
+                <button className="button secondary full template-open" onClick={()=>{setTemplateStartTab("built-in");setModal("templates")}}><LayoutTemplate size={17}/> 캐러셀 프리셋</button>
                 <button className="button add-slide" onClick={createSlide}>
                   <Plus size={17} /> 슬라이드 추가
                 </button>
@@ -1502,6 +1532,9 @@ export default function App() {
               e.target.value = "";
             }}
           />
+          <input ref={frameInput} type="file" hidden aria-label="프레임에 사진 넣기"
+            accept="image/png,image/webp,image/jpeg,image/avif,image/heic,image/heif"
+            onChange={e=>{const file=e.target.files?.[0],target=frameTarget.current;e.target.value="";frameTarget.current=null;if(file&&target)void replaceLayerPhoto(file,target);}}/>
           <input
             ref={layerInput}
             type="file"
@@ -1693,6 +1726,11 @@ export default function App() {
                     }
                   />
                 </Section>
+                {slide.layout === "freeform" ? <Section title="자유 배치">
+                  <p className="layer-control-note">레이어를 선택해 개별 서체, 색상, 배치를 편집하세요. 텍스트는 더블클릭하면 바로 수정할 수 있습니다.</p>
+                  <button className="button secondary full" onClick={addFreeText}><Type size={16}/> 텍스트 추가</button>
+                  <button className="button secondary full" onClick={addPhotoFrame}><ImageIcon size={16}/> 사진 프레임 추가</button>
+                </Section> : <>
                 <Section title="타이포그래피">
                   {rang("제목 크기", "titleSize", 30, 180)}
                   {rang("본문 크기", "bodySize", 20, 100)}
@@ -1724,6 +1762,7 @@ export default function App() {
                   {rang("좌우 패딩", "paddingX", 20, 220)}
                   {rang("상하 패딩", "paddingY", 20, 240)}
                 </Section>
+                </>}
                 <Section title="컬러">
                   <div className="color-options">
                     {(
@@ -1732,7 +1771,7 @@ export default function App() {
                         ["background", "배경색"],
                         ["color", "텍스트"],
                       ] as const
-                    ).map(([key, label]) => (
+                    ).filter(([key])=>slide.layout!=="freeform"||key==="background").map(([key, label]) => (
                       <label className="color-row" key={key}>
                         <span>{label}</span>
                         <div>
@@ -1752,6 +1791,7 @@ export default function App() {
                     ))}
                   </div>
                 </Section>
+                {slide.layout !== "freeform" && <>
                 <Section
                   title="사진 크롭"
                   action={
@@ -1861,6 +1901,7 @@ export default function App() {
                     </button>
                   )}
                 </Section>
+                </>}
               </>
             ) : (
               <>
@@ -1890,6 +1931,7 @@ export default function App() {
                   <div className="layer-add-row">
                     <button className="button secondary" onClick={addFreeText}><Type size={15}/> 텍스트 추가</button>
                     <button className="button secondary" onClick={() => openLeft("media")}><ImageIcon size={15}/> 미디어에서 추가</button>
+                    <button className="button secondary" onClick={addPhotoFrame}><ImageIcon size={15}/> 사진 프레임 추가</button>
                   </div>
                   <div className="layer-tools">
                     <button className="button secondary" disabled={!selectedLayer} onClick={() => copySelectedLayer()}><Copy size={15}/> 레이어 복사</button>
@@ -1907,7 +1949,7 @@ export default function App() {
                           <button className="layer-row" title={layerLabel(l, draft)} onClick={() => selectElement({kind:"layer",id:l.id})}>
                             {l.kind === "shape" ? <span className="shape-mini"><Shapes size={18}/></span> :
                               l.kind === "text" ? <span className="shape-mini"><Type size={18}/></span> :
-                              <img src={urls[l.assetId]} alt=""/>}
+                              urls[l.assetId] ? <img src={urls[l.assetId]} alt=""/> : <span className="shape-mini"><ImageIcon size={18}/></span>}
                             <span>{layerLabel(l, draft)}</span>
                           </button>
                           <IconButton title={(l.hidden ? "레이어 표시: " : "레이어 숨기기: ") + layerLabel(l, draft)} active={!!l.hidden}
@@ -2023,12 +2065,18 @@ export default function App() {
                       />
                     ) : (
                       <Section title="이미지 크롭">
-                        <label className="button secondary full template-photo-replace"><Upload size={16}/> 사진 바꾸기
+                        <label className="button secondary full template-photo-replace"><Upload size={16}/> {selectedLayer.assetId ? "사진 바꾸기" : "사진 넣기"}
                           <input type="file" accept="image/png,image/webp,image/jpeg,image/avif,image/heic,image/heif" onChange={e=>{
                             const file=e.target.files?.[0];e.target.value="";
                             if(file)void replaceLayerPhoto(file,{draftId:draft.id,slideId:slide.id,layerId:selectedLayer.id});
                           }}/>
                         </label>
+                        {selectedLayer.frame && <>
+                          <Range label="프레임 곡률" value={selectedLayer.frame.radius} min={0} max={520} onChange={radius=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,radius}})} begin={begin} end={end}/>
+                          <Range label="프레임 테두리" value={selectedLayer.frame.borderWidth} min={0} max={60} onChange={borderWidth=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderWidth}})} begin={begin} end={end}/>
+                          <label className="color-row"><span>프레임 배경색</span><input type="color" aria-label="프레임 배경색" value={selectedLayer.frame.background} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,background:e.target.value}})}/></label>
+                          <label className="color-row"><span>프레임 테두리색</span><input type="color" aria-label="프레임 테두리색" value={selectedLayer.frame.borderColor} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderColor:e.target.value}})}/></label>
+                        </>}
                         <div className="layer-tools">
                           <button className="button secondary" aria-pressed={!!selectedLayer.flipX} onClick={() => layerChange(selectedLayer.id, {flipX: !selectedLayer.flipX})}><FlipHorizontal2 size={15}/> 가로 반전</button>
                           <button className="button secondary" aria-pressed={!!selectedLayer.flipY} onClick={() => layerChange(selectedLayer.id, {flipY: !selectedLayer.flipY})}><FlipVertical2 size={15}/> 세로 반전</button>
@@ -2228,11 +2276,11 @@ export default function App() {
         </Modal>
       )}
       {modal === "cloud" && <Modal title="개인 에셋 동기화" onClose={closeModal}>
-        <PrivateCloudPanel ready={privateCloudReady} busy={!!busy} onConnect={connectPrivateCloud} onTemplates={()=>setModal("templates")} hostedError={hostedCloudError}/>
+        <PrivateCloudPanel ready={privateCloudReady} busy={!!busy} onConnect={connectPrivateCloud} onTemplates={()=>{setTemplateStartTab("private");setModal("templates")}} hostedError={hostedCloudError}/>
       </Modal>}
       {modal === "templates" && (
-        <Modal title="Penpot 디자인 템플릿" onClose={closeModal} wide>
-          <TemplateLibrary onOpen={openPenpotDesign} availableIds={new Set(catalog.assets.map(a=>a.id))} revision={templateRevision} onImport={files=>registerAssets(files,"append")} cloudReady={privateCloudReady} onCloud={()=>setModal("cloud")}/>
+        <Modal title="캐러셀 프리셋" onClose={closeModal} wide>
+          <TemplateLibrary initialTab={templateStartTab} onBuiltIn={openBuiltInPreset} onOpen={openPenpotDesign} availableIds={new Set(catalog.assets.map(a=>a.id))} revision={templateRevision} onImport={files=>registerAssets(files,"append")} cloudReady={privateCloudReady} onCloud={()=>setModal("cloud")}/>
         </Modal>
       )}
       {modal === "drafts" && (
@@ -2244,7 +2292,7 @@ export default function App() {
           >
             <Plus size={17} /> 새 초안 만들기
           </button>
-          <button className="button secondary full template-open" onClick={()=>setModal("templates")}><LayoutTemplate size={17}/> Penpot 템플릿에서 시작</button>
+          <button className="button secondary full template-open" onClick={()=>{setTemplateStartTab("built-in");setModal("templates")}}><LayoutTemplate size={17}/> 캐러셀 프리셋에서 시작</button>
           <div className="draft-list">
             {draftList.map((d) => (
               <div key={d.id} className="draft-row">

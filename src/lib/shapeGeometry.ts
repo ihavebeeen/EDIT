@@ -12,8 +12,15 @@ export const shapeNames: Record<ShapeKind, string> = {
   circle: "원 / 타원",
   triangle: "삼각형",
   line: "구분선",
+  paper: "찢은 종이",
+  scallop: "물결 테두리",
+  arch: "아치",
+  sparkle: "반짝이",
+  grid: "격자지",
+  checker: "체커보드",
+  plaid: "체크 패턴",
 };
-export const isBasicShape = (k: ShapeKind) => ["rectangle", "circle", "triangle", "line"].includes(k);
+export const isBasicShape = (k: ShapeKind) => ["rectangle", "circle", "triangle", "line", "paper", "scallop", "arch", "sparkle", "grid", "checker", "plaid"].includes(k);
 export const isBubble = (k: ShapeKind) =>
   ["speech", "shout", "thought"].includes(k);
 export const isArrow = (k: ShapeKind) => k === "arrow" || k === "curve-arrow";
@@ -33,7 +40,7 @@ export const shapeDefaults = (kind: ShapeKind): ShapeProps => ({
     kind === "underline" ? "#d6ff73" : isArrow(kind) ? "#ccef72" : "#ffffff",
   textColor: "#182821",
   stroke: "#182821",
-  strokeWidth: kind === "underline" ? 0 : isArrow(kind) || kind === "line" ? 12 : 5,
+  strokeWidth: kind === "underline" || ["paper","scallop","arch","sparkle"].includes(kind) ? 0 : isArrow(kind) || kind === "line" ? 12 : 5,
   radius: kind === "rectangle" ? 0 : kind === "badge" ? 60 : 28,
   tailDirection: isArrow(kind) ? "right" : "bottom",
   tailLength: isBubble(kind) ? 52 : 36,

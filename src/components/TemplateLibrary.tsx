@@ -1,10 +1,35 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LayoutTemplate, ChevronRight, Upload, CloudDownload } from "lucide-react";
+import SlideCanvas from "./SlideCanvas";
+import { builtInPresets, makePresetDraft, type PresetId } from "../lib/carouselPresets";
+import type { Slide } from "../types/schema";
 import { listPenpotTemplates, type TemplateInfo } from "../lib/penpotTemplates";
 
-export default function TemplateLibrary({onOpen,availableIds,onImport,revision,cloudReady,onCloud}:{
-  onOpen:(info:TemplateInfo)=>Promise<void>;availableIds:Set<string>;onImport:(files:File[])=>Promise<void>;revision:number; cloudReady:boolean;onCloud:()=>void
+const emptyUrls:Record<string,string> = {};
+function PresetStrip({slides}:{slides:Slide[]}) {
+  const ref=useRef<HTMLDivElement>(null);
+  const [width,setWidth]=useState(100);
+  useEffect(()=>{
+    const el=ref.current;if(!el)return;
+    const measure=()=>setWidth(Math.max(1,el.clientWidth/slides.length));
+    measure();const observer=new ResizeObserver(measure);observer.observe(el);
+    return()=>observer.disconnect();
+  },[slides.length]);
+  const scale=width/1080;
+  return <div ref={ref} className="preset-strip" aria-hidden="true">
+    {slides.map(s=><div key={s.id} className="preset-strip-slide" style={{width,height:1350*scale}}>
+      <div style={{transform:`scale(${scale})`,transformOrigin:"top left"}}>
+        <SlideCanvas slide={s} height={1350} urls={emptyUrls}/>
+      </div>
+    </div>)}
+  </div>;
+}
+export default function TemplateLibrary({initialTab,onOpen,onBuiltIn,availableIds,onImport,revision,cloudReady,onCloud}:{
+  initialTab:"built-in"|"private";onOpen:(info:TemplateInfo)=>Promise<void>;onBuiltIn:(id:PresetId, append:boolean)=>Promise<void>;availableIds:Set<string>;onImport:(files:File[])=>Promise<void>;revision:number; cloudReady:boolean;onCloud:()=>void
 }) {
+  const [tab,setTab]=useState<"built-in"|"private">(initialTab);
+  const [append,setAppend]=useState(false);
+  const previews=useMemo(()=>builtInPresets.map(p=>({...p,slides:makePresetDraft(p.id).slides})),[]);
   const [templates,setTemplates]=useState<TemplateInfo[]>([]);
   const [error,setError]=useState("");
   const [loading,setLoading]=useState(true);
@@ -17,6 +42,29 @@ export default function TemplateLibrary({onOpen,availableIds,onImport,revision,c
   const groups=[...new Set(templates.map(t=>t.category))];
   const imported=[...availableIds].filter(id=>id.startsWith("penpot-img-")).length;
   return <div className="template-library">
+    <div className="preset-tabs" aria-label="프리셋 종류">
+      <button type="button" aria-pressed={tab==="built-in"} onClick={()=>setTab("built-in")}>기본 프리셋</button>
+      <button type="button" aria-pressed={tab==="private"} onClick={()=>setTab("private")}>개인 Penpot</button>
+    </div>
+    {tab==="built-in" ? <>
+      <p className="modal-desc">디자인을 선택하면 5장이 한 번에 열립니다. 모든 텍스트와 도형은 개별 편집할 수 있고, 사진은 프레임을 선택해 바로 넣을 수 있습니다.</p>
+      <fieldset className="preset-apply-mode">
+        <legend>적용 방식</legend>
+        <label><input type="radio" name="preset-mode" checked={!append} onChange={()=>setAppend(false)}/> 새 초안으로 열기</label>
+        <label><input type="radio" name="preset-mode" checked={append} onChange={()=>setAppend(true)}/> 현재 초안에 추가</label>
+      </fieldset>
+      <div className="preset-cards">
+        {previews.map(p=><button type="button" className="preset-deck-card" disabled={!!pending} key={p.id} onClick={async()=>{
+          setPending(p.id);try{await onBuiltIn(p.id,append);}finally{setPending(null);}
+        }}>
+          <PresetStrip slides={p.slides}/>
+          <span className="preset-deck-meta">
+            <span><strong>{p.name}</strong><small>{p.description}</small></span>
+            <span className="preset-deck-count">{pending===p.id?"적용 중…":p.seamless?"5장 · 연결형":"5장"} <ChevronRight size={17}/></span>
+          </span>
+        </button>)}
+      </div>
+    </> : <>
     <p className="modal-desc">개인 Penpot 팩에 저장된 실제 디자인을 새 편집 가능한 초안으로 엽니다. 현재 작업은 그대로 남습니다.</p>
     <button className="button primary full template-open" onClick={onCloud}><CloudDownload size={17}/>{cloudReady?"개인 에셋 동기화 관리":"개인 에셋 자동 연결"}</button>
     <label className="button secondary full template-photo-replace"><Upload size={17}/> 개인 Penpot 팩 가져오기
@@ -43,5 +91,6 @@ export default function TemplateLibrary({onOpen,availableIds,onImport,revision,c
         </button>)}
       </div>
     </section>)}
+    </>}
   </div>;
 }

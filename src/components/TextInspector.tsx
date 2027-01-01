@@ -1,4 +1,4 @@
-import type { TextStyle } from "../types/schema";
+import { fontFamilies, type FontFamily, type TextStyle } from "../types/schema";
 import { Range, Section } from "./Controls";
 import { AlignLeft, AlignCenter, AlignRight, Italic, Underline } from "lucide-react";
 
@@ -11,6 +11,11 @@ export default function TextInspector({ title, value, onChange, begin, end, onRe
   onReset?: () => void;
 }) {
   return <Section title={title} action={onReset && <button className="text-button" onClick={onReset}>스타일 초기화</button>}>
+    <label className="shape-direction-label">서체
+      <select aria-label="서체" value={value.fontFamily ?? "sans"} onChange={e=>onChange({fontFamily:e.target.value as FontFamily})}>
+        {fontFamilies.map((font,i)=><option key={font} value={font}>{["산세리프","세리프","볼드 디스플레이","모노스페이스","라운드","스크립트"][i]}</option>)}
+      </select>
+    </label>
     <Range label="개별 글자 크기" value={value.fontSize} min={12} max={240} unit="px" onChange={fontSize=>onChange({fontSize})} begin={begin} end={end} />
     <label className="shape-direction-label">글자 굵기
       <select aria-label="글자 굵기" value={value.fontWeight} onChange={e=>onChange({fontWeight:Number(e.target.value)})}>

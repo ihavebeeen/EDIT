@@ -152,7 +152,7 @@ export async function loadUrls(d: Draft) {
   const ids = new Set(d.media.map((m) => m.id));
   for (const s of d.slides) {
     if (s.photo.assetId) ids.add(s.photo.assetId);
-    for (const l of s.floating) if (isImageLayer(l)) ids.add(l.assetId);
+    for (const l of s.floating) if (isImageLayer(l) && l.assetId) ids.add(l.assetId);
   }
   const entries = await Promise.all(
     [...ids].map(async (id) => {

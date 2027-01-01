@@ -37,6 +37,7 @@ export type CanvasHandlers = {
   textRange: (target: Exclude<Selection, { kind: "photo" } | null>, range: TextRange) => void;
   fitResult: (id: string, size: number, overflow: boolean) => void;
   photo: (x: number, y: number) => void;
+  replacePhotoFrame?: (id:string)=>void;
 };
 type Props = {
   slide: Slide;
@@ -658,7 +659,7 @@ function SlideCanvas({
       }}
     >
       {layout === "full-bg" && photo}
-      <div className="slide-inner">
+      {layout !== "freeform" && <div className="slide-inner">
         {hasSlot &&
           layout !== "full-bg" &&
           ["split-top", "split-left"].includes(layout) &&
@@ -692,7 +693,7 @@ function SlideCanvas({
           layout !== "full-bg" &&
           ["split-bottom", "split-right"].includes(layout) &&
           photo}
-      </div>
+      </div>}
       {slide.floating.filter(l => !l.hidden).map((l) => (
         <div
           key={l.id}
@@ -709,6 +710,7 @@ function SlideCanvas({
             transform: "rotate(" + l.rotation + "deg)",
           }}
           onPointerDown={interactive ? (e) => moveLayer(e, l) : undefined}
+          onDoubleClick={interactive&&l.kind!=="shape"&&l.kind!=="text"&&l.frame&&!l.locked ? e=>{e.stopPropagation();handlers?.replacePhotoFrame?.(l.id);} : undefined}
         >
           {l.kind === "text" ? (
             <MemoFreeText layer={l} interactive={interactive} selected={isSelected("layer", l.id)} handlers={handlers} />
@@ -720,7 +722,7 @@ function SlideCanvas({
               opacity={l.opacity}
             />
           ) : (
-            <div className="layer-image-crop" style={{ opacity: l.opacity, transform: `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` }}>
+            <div className="layer-image-crop" style={{ opacity: l.opacity, ...(l.frame ? { background:l.frame.background, borderRadius:l.frame.radius, border: l.frame.borderWidth+"px solid "+l.frame.borderColor } : {}), transform: `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` }}>
               {urls[l.assetId] ? <img
                 draggable={false}
                 src={urls[l.assetId]}
@@ -739,9 +741,17 @@ function SlideCanvas({
                     (l.crop ?? legacyCrop).y +
                     "%",
                 }}
-              /> : <div className="missing-template-image"><span>이미지 등록 필요</span></div>}
+              /> : l.frame ? <div className="native-photo-frame" aria-label="사진 프레임">
+                <div className="native-photo-frame-art" />
+                {interactive && !isSelected("layer",l.id) && <span><ImagePlus size={38}/> 사진 넣기</span>}
+              </div> : <div className="missing-template-image"><span>이미지 등록 필요</span></div>}
             </div>
           )}
+          {isSelected("layer",l.id)&&!l.locked&&l.kind!=="shape"&&l.kind!=="text"&&l.frame&&
+            <button type="button" className="frame-photo-action" onPointerDown={e=>e.stopPropagation()}
+              onClick={e=>{e.stopPropagation();handlers?.replacePhotoFrame?.(l.id);}}>
+              <ImagePlus size={32}/>{l.assetId?"사진 바꾸기":"사진 넣기"}
+            </button>}
           {isSelected("layer", l.id) && !l.locked && (
             <>
               <div className="rotate-stem" />

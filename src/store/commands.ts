@@ -150,7 +150,7 @@ export const updateFloatingElement = (
   layerId: string,
   patch: LayerPatch,
 ) => {
-  const { crop, flipX, flipY, ...geometryPatch } = patch;
+  const { crop, flipX, flipY, frame, ...geometryPatch } = patch;
   return change(d, id, (s) => ({
     ...s,
     floating: s.floating.map((l) => {
@@ -168,7 +168,7 @@ export const updateFloatingElement = (
         }
       }
       let updated = normalize(isImageLayer(l)
-        ? { ...l, ...next, crop: crop ?? l.crop, flipX: flipX ?? l.flipX, flipY: flipY ?? l.flipY }
+        ? { ...l, ...next, crop: crop ?? l.crop, flipX: flipX ?? l.flipX, flipY: flipY ?? l.flipY, frame: frame ?? l.frame }
         : { ...l, ...next });
       if (l.lockAspect && (next.width !== undefined || next.height !== undefined)) {
         const ratio = l.width / l.height;
@@ -188,6 +188,12 @@ export const addTextLayer = (d: Draft, id: string, layerId = uid()): Draft => {
     width: 600, height: 150, x: 240, y: Math.round((d.height - 150) / 2), rotation: 0, opacity: 1 };
   return addFloatingElement(d, id, layer);
 };
+export const addPhotoFrame = (d:Draft,id:string,layerId=uid()):Draft =>
+  addFloatingElement(d,id,{
+    id:layerId,kind:"image",assetId:"",x:250,y:Math.round((d.height-700)/2),
+    width:580,height:700,rotation:0,opacity:1,crop:{...defaultCrop},
+    frame:{background:"#D9D5CD",borderColor:"#FFFFFF",borderWidth:12,radius:0},
+  });
 export const updateTextLayer = (d: Draft, id: string, layerId: string, text?: string, patch?: Partial<TextStyle>): Draft =>
   change(d, id, s => ({ ...s, floating: s.floating.map(l => l.kind === "text" && l.id === layerId && !l.locked && !l.hidden
     ? { ...l, text: text ?? l.text, marks: text === undefined ? l.marks : rebaseMarks(l.text, text, l.marks), textStyle: { ...l.textStyle, ...patch } } : l) }));
@@ -247,10 +253,13 @@ export const updatePhoto = (d: Draft, id: string, p: Partial<Photo>) =>
       y: Math.max(0, Math.min(100, rounded(p.y ?? s.photo.y))),
     },
   }));
-export const setRatio = (d: Draft, height: Draft["height"]): Draft => ({
-  ...d,
-  height,
-});
+export const setRatio = (d: Draft, height: Draft["height"]): Draft => {
+  if(d.height===height)return d;
+  const k=height/d.height;
+  return {...d,height,slides:d.slides.map(s=>s.layout!=="freeform"?s:{
+    ...s,floating:s.floating.map(l=>({...l,y:rounded(l.y*k),height:Math.max(20,rounded(l.height*k))}))
+  })};
+};
 export const renameDraft = (d: Draft, name: string): Draft => ({
   ...d,
   name: name.trim() || "제목 없는 초안",

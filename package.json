@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "build": "npm run test:presets && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test:presets": "node tests/native_presets.mjs"
   },
   "dependencies": {
     "@zumer/snapdom": "3.12.0",
