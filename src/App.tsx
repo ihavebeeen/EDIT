@@ -1325,9 +1325,12 @@ export default function App() {
                   <h2>슬라이드</h2>
                   <p><span className="desktop-note">끌어서 순서 변경</span><span className="mobile-note">화살표로 순서 변경</span></p>
                 </div>
-                <IconButton title="슬라이드 추가" onClick={createSlide}>
-                  <Plus size={21} />
-                </IconButton>
+                <div className="slide-intro-actions">
+                  <button className="button secondary preset-mobile-entry" onClick={()=>{setTemplateStartTab("built-in");setModal("templates")}}><LayoutTemplate size={16}/> 프리셋</button>
+                  <IconButton title="슬라이드 추가" onClick={createSlide}>
+                    <Plus size={21} />
+                  </IconButton>
+                </div>
               </div>
               <div className="slide-list">
                 {draft.slides.map((s, i) => (
@@ -1572,6 +1575,7 @@ export default function App() {
               <span className="dimension-label">1080 × {draft.height}</span>
             </div>
             <div className="workspace-toolbar-right">
+              <IconButton title="캐러셀 프리셋 열기" onClick={()=>{setTemplateStartTab("built-in");setModal("templates")}}><LayoutTemplate size={19}/></IconButton>
               <IconButton title="자유 텍스트 추가" onClick={addFreeText}><Type size={19}/></IconButton>
               <IconButton title="도형 추가" onClick={() => { openLeft("media"); setMediaTab("shapes"); }}><Shapes size={18}/></IconButton>
               <button
@@ -2382,7 +2386,7 @@ export default function App() {
           <div>
             <LoaderCircle className="spin" size={26} />
             <strong>{busy}</strong>
-            <p>고해상도 이미지를 준비하고 있습니다.</p>
+            <p>{busy.includes("프리셋")?"편집 가능한 슬라이드를 준비하고 있습니다.":busy.includes("PNG")||busy.includes("ZIP")?"고해상도 이미지를 준비하고 있습니다.":"잠시만 기다려 주세요."}</p>
           </div>
         </div>
       )}

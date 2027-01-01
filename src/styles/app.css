@@ -2141,3 +2141,6 @@ html { -webkit-text-size-adjust: 100%; }
 .mini-freeform b {width:55%;height:40%;left:12%;top:20%;transform:rotate(-8deg);}
 .mini-freeform em {width:35%;height:38%;right:8%;bottom:14%;transform:rotate(8deg);}
 .frame-photo-action {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:10px;white-space:nowrap;background:#fff;color:#2e3a30;border:2px solid #a8b3aa;font-weight:700;font-size:32px;padding:16px 23px;border-radius:12px;cursor:pointer;box-shadow:0 4px 20px #0002;z-index:2;}
+.slide-intro-actions {display:flex;align-items:center;gap:6px;}
+.preset-mobile-entry {display:none;}
+@media(max-width:950px){.preset-mobile-entry{display:inline-flex;gap:5px;padding:6px 10px;font-size:12px;min-height:36px!important;}}
