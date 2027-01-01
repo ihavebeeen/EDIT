@@ -2,9 +2,11 @@ import type { Draft, Media, Slide } from "../types/schema";
 import { newDraft, uid } from "../types/schema";
 import { getBlob, saveBlob } from "./db";
 import { sanitizeSvg } from "./assets";
+import builtinIndex from "../data/builtinTemplates.json";
 
 export type TemplateInfo = {
   id: string; name: string; category: string; count: number; images: number; file: string; slides: string[];
+  source?: "builtin" | "custom";
 };
 type PenpotDeck = {
   id: string; name: string; category: string;
@@ -42,7 +44,10 @@ function validateDeck(deck:PenpotDeck,info:TemplateInfo) {
     if(!/^penpot-vector-[a-f0-9]{24}$/.test(id)||file!==id+".svg")throw Error("템플릿 그래픽 오류");
   }
 }
-export async function listPenpotTemplates(): Promise<TemplateInfo[]> {
+const builtins=builtinIndex as TemplateInfo[];
+const builtinIds=new Set(builtins.map(i=>i.id));
+export const listBuiltinTemplates=()=>builtins;
+async function listStoredPenpotTemplates(): Promise<TemplateInfo[]> {
   const blob=await getBlob(indexKey);
   if(!blob)return [];
   const items=JSON.parse(await blob.text()) as TemplateInfo[];
@@ -50,11 +55,34 @@ export async function listPenpotTemplates(): Promise<TemplateInfo[]> {
   items.forEach(validateInfo);
   return items;
 }
+export async function listPenpotTemplates(): Promise<TemplateInfo[]> {
+  const stored=await listStoredPenpotTemplates().catch(()=>[]);
+  // Built-in layout-only designs always win over obsolete photographed imports.
+  return [...builtins,...stored.filter(i=>!builtinIds.has(i.id)).map(i=>({...i,source:"custom" as const}))];
+}
+async function readBuiltinFile(path:string) {
+  const response=await fetch(new URL("./templates/"+path,window.location.href),{credentials:"same-origin",redirect:"error"});
+  if(!response.ok)throw Error("기본 템플릿을 불러오지 못했습니다.");
+  return response;
+}
 export async function loadPenpotTemplate(info: TemplateInfo): Promise<Draft> {
   validateInfo(info);
-  const blob=await getBlob(deckKey(info.id));
-  if(!blob)throw Error("개인 템플릿 팩을 먼저 등록해 주세요.");
-  const deck=JSON.parse(await blob.text()) as PenpotDeck;
+  const builtin=builtins.find(i=>i.id===info.id);
+  let deck:PenpotDeck;
+  if(builtin){
+    deck=await (await readBuiltinFile(builtin.file)).json() as PenpotDeck;
+    validateDeck(deck,builtin);
+    await Promise.all(Object.entries(deck.graphics).map(async([id,file])=>{
+      if(await getBlob(id))return;
+      const blob=await (await readBuiltinFile("graphics/"+file)).blob();
+      if(blob.size>5_000_000)throw Error("템플릿 그래픽 용량 제한");
+      await saveBlob(id,await sanitizeSvg(new Blob([blob],{type:"image/svg+xml"})));
+    }));
+  }else{
+    const blob=await getBlob(deckKey(info.id));
+    if(!blob)throw Error("개인 템플릿 팩을 먼저 등록해 주세요.");
+    deck=JSON.parse(await blob.text()) as PenpotDeck;
+  }
   validateDeck(deck,info);
   const draft=newDraft(deck.name);
   return { ...draft, slides:deck.slides.map(({slide})=>({
@@ -63,7 +91,7 @@ export async function loadPenpotTemplate(info: TemplateInfo): Promise<Draft> {
 }
 export async function importPenpotTemplates(files:File[],progress?:(status:string)=>void):Promise<number> {
   let installed=0;
-  const existing=await listPenpotTemplates();
+  const existing=await listStoredPenpotTemplates();
   const merged=new Map(existing.map(x=>[x.id,x]));
   for(const file of files){
     if(!/\.zip$/i.test(file.name))continue;
@@ -75,8 +103,9 @@ export async function importPenpotTemplates(files:File[],progress?:(status:strin
     if(!manifest)continue;
     const raw=await manifest.async("string");
     if(raw.length>500_000)throw Error("템플릿 목록 크기 제한");
-    const items=JSON.parse(raw) as TemplateInfo[];
-    if(!Array.isArray(items)||items.length>200)throw Error("템플릿 목록 형식 제한");
+    const allItems=JSON.parse(raw) as TemplateInfo[];
+    if(!Array.isArray(allItems)||allItems.length>200)throw Error("템플릿 목록 형식 제한");
+    const items=allItems.filter(i=>!builtinIds.has(i.id));
     const decks:PenpotDeck[]=[];
     const graphicFiles=new Map<string,string>();
     for(const info of items){

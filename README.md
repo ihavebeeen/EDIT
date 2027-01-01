@@ -221,11 +221,12 @@ npm --prefix mcp start
 - 초안은 기존 정책대로 브라우저별 로컬 저장입니다. 원격 초안 쓰기/공유는 포함하지 않습니다. GitHub API를 통해 비공개 팩을 읽기만 하므로 새로운 백엔드 서버는 불필요합니다.
 - 검증: `node tests/private_cloud.mjs` (모의 비공개 GitHub API, 불변 커밋 고정, SHA-256, 인증 실패, 공개 저장소 거부, 로컬 캐시 확인). 선택적으로 `PRIVATE_PACK_PATH=/path/to/private.zip` 환경변수를 지정하여 실제 팩의 바이트 재조립을 검증합니다.
 
-## v2.3 — 사용자 인증 기반 자동 에셋 등록
+## v2.4 — 서버 없는 기본 Penpot 디자인 템플릿
 
-- 비공개 편집기: https://carousel-studio-private-auth.easyopal8192.chatgpt.site/ (ChatGPT 소유자 인증 필요)
-- 기존 GitHub Pages 주소와 로컬 초안은 유지합니다. 상단 개인 에셋 버튼에서 비공개 편집기를 열 수 있습니다.
-- 비공개 편집기는 로그인된 소유자에게만 에셋 파일을 제공하며, 최초 실행 시 고정 팩(529개 이미지/그래픽, 13종·99장 디자인)을 자동으로 등록합니다. 이후 로컬 IndexedDB로 재사용됩니다. GitHub PAT는 필요하지 않습니다.
-- GitHub Pages의 기존 읽기 전용 토큰 방식과 직접 ZIP 가져오기는 대체 수단으로 남겨 둡니다. 별도 주소의 초안 및 저장소는 브라우저 보안상 공유되지 않습니다.
-- 일반 `npm run build`는 공개 배포용입니다. **private-payload/, public/private-pack/, 원본 ZIP, API 토큰과 비밀번호는 공개 저장소에 커밋하지 않습니다.** 소유자 단독 접근이 확인된 비공개 호스트 전용 체크아웃에만 팩 원본을 두고 `node scripts/build-private-host.mjs`로 배포물을 생성합니다. 비공개 호스트의 접근 설정을 공개로 변경하지 마세요.
-- `node tests/private_cloud.mjs`로 인증 오류, 무결성 오류, 순서 고정, 자동 등록용 팩 다운로드 및 오프라인 준비 상태를 테스트합니다.
+- 주소: https://ihavebeeen.github.io/EDIT/ (GitHub Pages 한 곳만 사용).
+- 첫 화면의 **Penpot 디자인 템플릿**에서 13종·99장을 로그인, 토큰, ZIP 없이 즉시 엽니다. 원본 디자인에서 추출한 배치, 타이포그래피, 도형, 색상, 벡터 장식은 유지하고 사진 182개 배치는 빈 이미지 슬롯으로 대체했습니다. 텍스트는 재사용 가능한 예시 문구로 바꿨습니다.
+- 미디어 에셋의 이라스토야·밈·말풍선 등 독립 항목 432개는 별개 비공개 팩입니다. GitHub에 로그인하고 **개인 에셋 팩 → 비공개 GitHub 에셋 ZIP 받기 → 받은 ZIP 등록하기**를 최초 한 번만 실행합니다. 필요할 때만 이전 읽기 전용 PAT 방식도 사용할 수 있습니다.
+- 원본 디자인 사진 97개는 새 개인 에셋 ZIP 및 기본 템플릿에서 제외했습니다. 이전에 등록된 항목의 라이브러리 메타데이터를 정리하되 이미 편집한 초안을 보호하기 위해 기존 이미지 Blob은 삭제하지 않습니다. 이전 템플릿 ID는 기본 구조형으로 우선합니다.
+- 새 템플릿 편집에서 빈 사진 자리를 클릭한 후 **사진 바꾸기**로 원하는 사진을 넣으세요. GitHub Pages 공개 빌드에는 원본 사진·비공개 에셋 ZIP·토큰이 포함되지 않습니다.
+- `node tests/builtin_templates.mjs`는 템플릿 99장, 이미지 슬롯 182개, 텍스트/도형 및 벡터 장식의 무결성을 검증합니다.
+- `python scripts/extract-layout-templates.py <개인 Penpot ZIP> public/templates`로 사용자 소유 디자인을 구조형으로 변환할 수 있습니다. 변환한 manifest를 `src/data/builtinTemplates.json`에도 복사합니다.

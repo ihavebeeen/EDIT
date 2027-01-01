@@ -131,6 +131,8 @@ export type AssetMeta = Media & {
   pack: string;
   createdAt: number;
   visible: boolean;
+  /** Media belonging to a Penpot design, retained for template/draft rendering only. */
+  templateOnly?: boolean;
 };
 export type ImportMode = "append" | "replace";
 export type AssetCatalog = { version: 1; assets: AssetMeta[] };

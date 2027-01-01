@@ -744,7 +744,8 @@ function SlideCanvas({
               /> : l.frame ? <div className="native-photo-frame" aria-label="사진 프레임">
                 <div className="native-photo-frame-art" />
                 {interactive && !isSelected("layer",l.id) && <span><ImagePlus size={38}/> 사진 넣기</span>}
-              </div> : <div className="missing-template-image"><span>이미지 등록 필요</span></div>}
+              </div> : <div className="missing-template-image"><span>{l.assetId.startsWith("template-slot-")?"사진 자리":"이미지 등록 필요"}</span></div>}
+
             </div>
           )}
           {isSelected("layer",l.id)&&!l.locked&&l.kind!=="shape"&&l.kind!=="text"&&l.frame&&

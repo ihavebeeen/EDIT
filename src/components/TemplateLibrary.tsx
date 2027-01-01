@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LayoutTemplate, ChevronRight, Upload, CloudDownload } from "lucide-react";
+import { LayoutTemplate, ChevronRight, Upload } from "lucide-react";
+import { listBuiltinTemplates, listPenpotTemplates, loadPenpotTemplate, type TemplateInfo } from "../lib/penpotTemplates";
+import { loadUrls } from "../lib/db";
+import { isImageLayer, type Slide } from "../types/schema";
 import SlideCanvas from "./SlideCanvas";
 import { builtInPresets, makePresetDraft, type PresetId } from "../lib/carouselPresets";
-import type { Slide } from "../types/schema";
-import { listPenpotTemplates, type TemplateInfo } from "../lib/penpotTemplates";
+import SlideThumb from "./SlideThumb";
 
 const emptyUrls:Record<string,string> = {};
 function PresetStrip({slides}:{slides:Slide[]}) {
@@ -24,27 +26,47 @@ function PresetStrip({slides}:{slides:Slide[]}) {
     </div>)}
   </div>;
 }
-export default function TemplateLibrary({initialTab,onOpen,onBuiltIn,availableIds,onImport,revision,cloudReady,onCloud}:{
-  initialTab:"built-in"|"private";onOpen:(info:TemplateInfo)=>Promise<void>;onBuiltIn:(id:PresetId, append:boolean)=>Promise<void>;availableIds:Set<string>;onImport:(files:File[])=>Promise<void>;revision:number; cloudReady:boolean;onCloud:()=>void
-}) {
+
+function TemplatePreview({info}:{info:TemplateInfo}) {
+  const ref=useRef<HTMLSpanElement>(null);
+  const [preview,setPreview]=useState<{slide:Slide;height:number;urls:Record<string,string>}|null>(null);
+  useEffect(()=>{
+    const el=ref.current;if(!el)return;
+    let active=true,started=false,urls:Record<string,string>={};
+    const load=async()=>{
+      if(started)return;started=true;
+      try {
+        const d=await loadPenpotTemplate(info), slide=d.slides[0];if(!active||!slide)return;
+        const ids=new Set(slide.floating.filter(isImageLayer).map(l=>l.assetId));
+        if(slide.photo.assetId)ids.add(slide.photo.assetId);
+        urls=await loadUrls({...d,slides:[slide],media:d.media.filter(m=>ids.has(m.id))});
+        if(active)setPreview({slide,height:d.height,urls});
+        else Object.values(urls).filter(Boolean).forEach(URL.revokeObjectURL);
+      }catch{/* Title remains available if the optional preview fails. */}
+    };
+    const observer=typeof IntersectionObserver==="undefined"?null:new IntersectionObserver(entries=>{
+      if(entries.some(e=>e.isIntersecting)){observer?.disconnect();void load();}
+    },{rootMargin:"100px"});
+    if(observer)observer.observe(el);else void load();
+    return()=>{active=false;observer?.disconnect();Object.values(urls).filter(Boolean).forEach(URL.revokeObjectURL);};
+  },[info]);
+  return <span ref={ref} className="template-preview" aria-hidden="true">{preview?<SlideThumb slide={preview.slide} height={preview.height} urls={preview.urls} selected={false}/>:<LayoutTemplate size={24}/>}</span>;
+}
+export default function TemplateLibrary({initialTab,onBuiltIn,onOpen,onImport,revision}:{initialTab:"built-in"|"private";onBuiltIn:(id:PresetId,append:boolean)=>Promise<void>;onOpen:(info:TemplateInfo)=>Promise<void>;onImport:(files:File[])=>Promise<void>;revision:number}) {
   const [tab,setTab]=useState<"built-in"|"private">(initialTab);
   const [append,setAppend]=useState(false);
   const previews=useMemo(()=>builtInPresets.map(p=>({...p,slides:makePresetDraft(p.id).slides})),[]);
-  const [templates,setTemplates]=useState<TemplateInfo[]>([]);
-  const [error,setError]=useState("");
-  const [loading,setLoading]=useState(true);
-  const [pending,setPending]=useState<string|null>(null);
+  const [templates,setTemplates]=useState<TemplateInfo[]>(listBuiltinTemplates);
+  const [error,setError]=useState(""),[pending,setPending]=useState<string|null>(null);
   useEffect(()=>{
-    let active=true;
-    listPenpotTemplates().then(items=>{if(active)setTemplates(items);}).catch(e=>{if(active)setError(String(e instanceof Error?e.message:e));}).finally(()=>{if(active)setLoading(false);});
+    let active=true;listPenpotTemplates().then(items=>{if(active)setTemplates(items);}).catch(e=>{if(active)setError(String(e instanceof Error?e.message:e));});
     return()=>{active=false;};
   },[revision]);
   const groups=[...new Set(templates.map(t=>t.category))];
-  const imported=[...availableIds].filter(id=>id.startsWith("penpot-img-")).length;
   return <div className="template-library">
     <div className="preset-tabs" aria-label="프리셋 종류">
       <button type="button" aria-pressed={tab==="built-in"} onClick={()=>setTab("built-in")}>기본 프리셋</button>
-      <button type="button" aria-pressed={tab==="private"} onClick={()=>setTab("private")}>개인 Penpot</button>
+      <button type="button" aria-pressed={tab==="private"} onClick={()=>setTab("private")}>Penpot 디자인</button>
     </div>
     {tab==="built-in" ? <>
       <p className="modal-desc">디자인을 선택하면 5장이 한 번에 열립니다. 모든 텍스트와 도형은 개별 편집할 수 있고, 사진은 프레임을 선택해 바로 넣을 수 있습니다.</p>
@@ -65,32 +87,28 @@ export default function TemplateLibrary({initialTab,onOpen,onBuiltIn,availableId
         </button>)}
       </div>
     </> : <>
-    <p className="modal-desc">개인 Penpot 팩에 저장된 실제 디자인을 새 편집 가능한 초안으로 엽니다. 현재 작업은 그대로 남습니다.</p>
-    <button className="button primary full template-open" onClick={onCloud}><CloudDownload size={17}/>{cloudReady?"개인 에셋 동기화 관리":"개인 에셋 자동 연결"}</button>
-    <label className="button secondary full template-photo-replace"><Upload size={17}/> 개인 Penpot 팩 가져오기
-      <input type="file" aria-label="개인 Penpot 팩 가져오기" accept=".zip" onChange={e=>{
-        const files=Array.from(e.target.files??[]);e.target.value="";if(files.length)void onImport(files);
-      }}/>
-    </label>
     <div className="template-private-info">
-      <strong>개인 이미지 팩 {imported ? imported+"개 등록됨" : "미등록"}</strong>
-      <p>원본 사진과 일러스트는 미디어 → 에셋에서 개인 ZIP을 추가하면 해당 위치에 연결됩니다. 등록 전에는 이미지 자리에 안내 상자가 표시됩니다.</p>
+      <strong>기본 디자인 {listBuiltinTemplates().length}종 · {listBuiltinTemplates().reduce((n,t)=>n+t.count,0)}장</strong>
+      <p>Penpot 원본의 레이아웃, 글꼴 스타일, 도형, 색상과 이미지 배치 자리를 편집 가능한 템플릿으로 제공합니다. 원본 사진이나 토큰을 등록할 필요가 없습니다.</p>
     </div>
-    {loading&&<p>템플릿 불러오는 중…</p>}
     {error&&<p role="alert">{error}</p>}
-    {!loading&&!error&&!templates.length&&<p className="empty-note">등록된 템플릿이 없습니다. 개인 Penpot 팩 ZIP을 불러오세요.</p>}
     {groups.map(category=><section className="template-group" key={category}>
       <h3>{category}</h3>
       <div className="template-grid">
         {templates.filter(t=>t.category===category).map(t=><button key={t.id} className="template-card" disabled={!!pending} onClick={async()=>{
           setPending(t.id);try{await onOpen(t);}finally{setPending(null);}
         }}>
-          <span className="template-icon"><LayoutTemplate size={22}/></span>
-          <span className="template-card-label"><strong>{t.name}</strong><small>{t.count}장 · {pending===t.id?"불러오는 중…":t.images?"텍스트·그래픽·사진 배치":"텍스트·그래픽"}</small></span>
+          <TemplatePreview info={t}/>
+          <span className="template-card-label"><strong>{t.name}</strong><small>{t.count}장 · {pending===t.id?"불러오는 중…":t.images? "사진 자리 "+t.images+"개":"텍스트·그래픽"}</small>{t.source==="builtin"&&<small>기본 내장</small>}</span>
           <ChevronRight size={16}/>
         </button>)}
       </div>
     </section>)}
+    <label className="button secondary full template-photo-replace" style={{marginTop:16}}><Upload size={17}/> 다른 템플릿 ZIP 가져오기
+      <input type="file" aria-label="다른 템플릿 ZIP 가져오기" accept=".zip" onChange={e=>{
+        const files=Array.from(e.target.files??[]);e.target.value="";if(files.length)void onImport(files);
+      }}/>
+    </label>
     </>}
   </div>;
 }

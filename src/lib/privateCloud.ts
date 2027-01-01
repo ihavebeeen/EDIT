@@ -3,16 +3,12 @@
  * Private, read-only GitHub asset pack. The credential exists only for the
  * current request; never persist it, add it to a URL, log it, or send it to MCP.
  */
-import { listPenpotTemplates } from "./penpotTemplates";
 import type { AssetCatalog } from "../types/schema";
 
 export const PRIVATE_REPO = "ihavebeeen/EDIT-assets";
-export const PRIVATE_PACK_INFO = { assets:529, images:505, graphics:24, templates:13, slides:99 };
+export const PRIVATE_PACK_INFO = { assets:432, images:408, graphics:24, templates:13, slides:99 };
 export const PRIVATE_TOKEN_URL = "https://github.com/settings/personal-access-tokens/new?name=Carousel+Studio+assets&description=Read+only+private+asset+pack&target_name=ihavebeeen&expires_in=90&contents=read";
-// The public Pages build never includes the private pack. A separate owner-only
-// hosting build uses its managed identity gateway and same-origin file requests.
-export const HOSTED_PRIVATE = import.meta.env?.VITE_PRIVATE_HOST === "1";
-export const PRIVATE_EDITOR_URL = import.meta.env?.VITE_PRIVATE_EDITOR_URL || "https://carousel-studio-private-auth.easyopal8192.chatgpt.site/";
+export const PRIVATE_ARCHIVE_URL = "https://github.com/ihavebeeen/EDIT-assets/archive/refs/heads/main.zip";
 const API = "https://api.github.com/repos/" + PRIVATE_REPO;
 const MAX_BYTES = 60 * 1024 * 1024;
 type Part = { path:string; size:number; sha256:string };
@@ -24,8 +20,8 @@ export function parseCloudManifest(raw:unknown):CloudManifest {
   if (!m || m.version!==1 || typeof m.packVersion!=="string" || !/^[\w.-]{1,40}$/.test(m.packVersion) ||
       typeof m.name!=="string" || !/^[\w.-]{1,90}\.zip$/i.test(m.name) ||
       !finiteInt(m.size) || m.size>MAX_BYTES || !isHash(m.sha256) ||
-      !finiteInt(m.assets) || m.assets>2500 || !finiteInt(m.templates) || m.templates>200 ||
-      !finiteInt(m.slides) || m.slides>2000 || !Array.isArray(m.parts) || !m.parts.length || m.parts.length>128)
+      !finiteInt(m.assets) || m.assets>2500 || !Number.isSafeInteger(m.templates) || m.templates<0 || m.templates>200 ||
+      !Number.isSafeInteger(m.slides) || m.slides<0 || m.slides>2000 || !Array.isArray(m.parts) || !m.parts.length || m.parts.length>128)
     throw Error("개인 팩 목록 형식이 올바르지 않습니다.");
   let bytes=0;
   for (const [i,p] of m.parts.entries()) {
@@ -94,25 +90,28 @@ async function assemblePrivatePack(manifest:CloudManifest, request:(part:Part)=>
     throw Error("개인 팩 전체 검증 실패");
   return {file:new File([zip],manifest.name,{type:"application/zip"}),manifest};
 }
-/** The private host's authentication gateway controls access to EVERY pack URL. */
-export async function downloadHostedPack(progress:(s:string)=>void,signal:AbortSignal,baseUrl:string = window.location.href) {
-  const root=new URL("./private-pack/",baseUrl);
-  const request=async(path:string)=>{
-    const res=await fetch(new URL(path,root),{method:"GET",credentials:"same-origin",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal});
-    if(!res.ok)throw Error(res.status===401||res.status===403?"개인 편집기 인증이 필요합니다.":"개인 팩을 불러오지 못했습니다 ("+res.status+").");
-    return res;
-  };
-  progress("개인 에셋 목록 확인 중…");
-  const raw=await (await request("manifest.json")).text();
-  if(raw.length>100_000)throw Error("개인 팩 목록 크기 제한");
-  let manifest:CloudManifest;
-  try { manifest=parseCloudManifest(JSON.parse(raw)); } catch { throw Error("개인 팩 목록을 읽지 못했습니다. 로그인 상태를 확인해 주세요."); }
-  return assemblePrivatePack(manifest,part=>request(part.path),progress);
+/** A normal signed-in GitHub ZIP download can be imported once, without a PAT. */
+export async function unpackPrivateRepositoryArchive(file:File,progress:(s:string)=>void):Promise<File> {
+  if(!/\.zip$/i.test(file.name)||file.size>MAX_BYTES+10*1024*1024)throw Error("70MB 이하의 개인 에셋 ZIP을 선택해 주세요.");
+  const {default:JSZip}=await import("jszip");
+  const zip=await JSZip.loadAsync(await file.arrayBuffer());
+  if(zip.file("carousel-penpot-assets.json"))return file;
+  const manifests=Object.values(zip.files).filter(e=>!e.dir&&/^EDIT-assets-[\w.-]+\/manifest\.json$/i.test(e.name));
+  if(manifests.length!==1)throw Error("EDIT-assets GitHub 저장소 ZIP 또는 개인 에셋 팩을 선택해 주세요.");
+  const manifestEntry=manifests[0];
+  if(manifestEntry.unsafeOriginalName&&manifestEntry.unsafeOriginalName!==manifestEntry.name)throw Error("ZIP 경로 오류");
+  const root=manifestEntry.name.slice(0,-"manifest.json".length);
+  const raw=await manifestEntry.async("string");if(raw.length>100_000)throw Error("개인 팩 목록 크기 제한");
+  const manifest=parseCloudManifest(JSON.parse(raw));
+  const {file:unpacked}=await assemblePrivatePack(manifest,async part=>{
+    const entry=zip.file(root+part.path);
+    if(!entry||(entry.unsafeOriginalName&&entry.unsafeOriginalName!==entry.name))throw Error("개인 팩 조각 누락");
+    return new Response(await entry.async("arraybuffer"));
+  },progress);
+  return unpacked;
 }
 export async function localPrivatePackReady(catalog:AssetCatalog) {
-  const images=catalog.assets.filter(a=>a.visible&&a.id.startsWith("penpot-img-")).length;
+  const images=catalog.assets.filter(a=>a.visible&&a.id.startsWith("penpot-img-")&&!a.templateOnly&&a.category!=="원본 디자인 사진").length;
   const graphics=catalog.assets.filter(a=>a.visible&&a.id.startsWith("penpot-png-")).length;
-  if(images<PRIVATE_PACK_INFO.images || graphics<PRIVATE_PACK_INFO.graphics)return false;
-  const decks=await listPenpotTemplates();
-  return decks.length>=PRIVATE_PACK_INFO.templates && decks.reduce((total,d)=>total+d.count,0)>=PRIVATE_PACK_INFO.slides;
+  return images>=PRIVATE_PACK_INFO.images && graphics>=PRIVATE_PACK_INFO.graphics;
 }
