@@ -1,4 +1,5 @@
 import { memo } from "react";
+import VectorGraphic from "./VectorGraphic";
 import type { ShapeProps } from "../types/schema";
 import {
   isArrow,
@@ -353,4 +354,6 @@ function ShapeGraphic({
   );
 }
 
-export default memo(ShapeGraphic);
+export default memo(function ShapeRenderer({width,height,props,opacity=1}:{width:number;height:number;props:ShapeProps;opacity?:number}) {
+  return props.artwork ? <VectorGraphic width={width} height={height} props={props} opacity={opacity}/> : <ShapeGraphic width={width} height={height} props={props} opacity={opacity}/>;
+});

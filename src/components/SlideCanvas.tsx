@@ -25,6 +25,7 @@ import { textRuns, rebaseMarks } from "../lib/richText";
 import { ensureFontStyles } from "../lib/fontLoader";
 import { textCSS } from "../lib/textStyle";
 import { legacyCrop } from "../types/schema";
+import { validSourceRegion, photoClip, sourceWindow } from "../lib/photoWindow";
 import { Move, ImagePlus } from "lucide-react";
 
 export type CanvasHandlers = {
@@ -731,26 +732,14 @@ function SlideCanvas({
               opacity={l.opacity}
             />
           ) : (
-            <div className="layer-image-crop" style={{ opacity: l.opacity, ...(l.frame ? { background:l.frame.background, borderRadius:l.frame.radius, border: l.frame.borderWidth+"px solid "+l.frame.borderColor } : {}), transform: `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` }}>
-              {urls[l.assetId] ? <img
-                draggable={false}
-                src={urls[l.assetId]}
-                alt=""
-                style={{
-                  objectFit: (l.crop ?? legacyCrop).fit,
-                  objectPosition:
-                    (l.crop ?? legacyCrop).x +
-                    "% " +
-                    (l.crop ?? legacyCrop).y +
-                    "%",
-                  transform: "scale(" + (l.crop ?? legacyCrop).zoom + ")",
-                  transformOrigin:
-                    (l.crop ?? legacyCrop).x +
-                    "% " +
-                    (l.crop ?? legacyCrop).y +
-                    "%",
-                }}
-              /> : l.frame ? <div className="native-photo-frame" aria-label="사진 프레임">
+            <div className="layer-image-crop" style={{ opacity:l.opacity,clipPath:photoClip(l), ...(l.frame ? { background:l.frame.background, borderRadius:l.frame.radius, border:l.frame.borderWidth+"px solid "+l.frame.borderColor } : {}), transform: `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` }}>
+              {urls[l.assetId] ? (() => {
+                const r=validSourceRegion(l.sourceRegion),crop=l.crop??legacyCrop;
+                const origin=crop.x+"% "+crop.y+"%";
+                return r?<div style={{position:"relative",width:"100%",height:"100%",overflow:"hidden",transform:"scale("+crop.zoom+")",transformOrigin:origin}}>
+                  <img draggable={false} src={urls[l.assetId]} alt="" style={sourceWindow(r)}/>
+                </div>:<img draggable={false} src={urls[l.assetId]} alt="" style={{objectFit:crop.fit,objectPosition:origin,transform:"scale("+crop.zoom+")",transformOrigin:origin}}/>;
+              })() : l.frame ? <div className="native-photo-frame" aria-label="사진 프레임">
                 <div className="native-photo-frame-art" />
                 {interactive && !isSelected("layer",l.id) && <span><ImagePlus size={38}/> 사진 넣기</span>}
               </div> : <div className="missing-template-image"><span>{l.assetId.startsWith("template-slot-")?"사진 자리":"이미지 등록 필요"}</span></div>}

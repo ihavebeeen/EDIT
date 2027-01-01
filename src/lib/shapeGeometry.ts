@@ -137,7 +137,7 @@ export function shapeTextLayout(width: number, height: number, p: ShapeProps) {
 }
 export function fitShape(layer: ShapeLayer): ShapeLayer {
   const p = normalizeShapeProps(layer.shape);
-  if (isBasicShape(p.kind) && !p.text)
+  if (p.artwork || (isBasicShape(p.kind) && !p.text))
     return { ...layer, shape: p, width: Math.max(20, p.strokeWidth + 6, layer.width), height: Math.max(20, p.strokeWidth + 6, layer.height) };
   const horizontal =
       isBubble(p.kind) && ["left", "right"].includes(p.tailDirection),

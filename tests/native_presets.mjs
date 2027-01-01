@@ -19,10 +19,10 @@ function load(file){
 const {builtInPresets,makePresetDraft}=load(path.join(root,"src/lib/carouselPresets.ts"));
 const cmd=load(path.join(root,"src/store/commands.ts"));
 const {isImageLayer,migrateDraft,blankSlide,fontFamilies}=load(path.join(root,"src/types/schema.ts"));
-const {presetPhotoPath,presetPhotoId,PRESET_PAGE_COUNT}=load(path.join(root,"src/lib/presetPhotography.ts"));
+const {presetPhotoPath,presetPhotoId,presetSceneId,PRESET_PAGE_COUNT}=load(path.join(root,"src/lib/presetPhotography.ts"));
 assert.equal(builtInPresets.length,6);
 const ids=new Set();
-let total=0,frames=0,shapes=0,texts=0;
+let total=0,frames=0,shapes=0,texts=0,vectors=0,masks=0;
 for(const preset of builtInPresets){
   const draft=makePresetDraft(preset.id);
   assert.equal(draft.slides.length,PRESET_PAGE_COUNT);
@@ -33,7 +33,7 @@ for(const preset of builtInPresets){
     assert.equal(slide.layout,"freeform");
     assert.equal(slide.content.title,"");
     assert(slide.floating.some(l=>l.kind==="text"));
-    assert(isImageLayer(slide.floating[0]),"First layer is artwork");
+    assert(slide.floating.some(l=>l.kind==="shape"&&l.shape.artwork),"Native editable vector artwork required on every design");
     for(const l of [slide,...slide.floating]){
       assert(!ids.has(l.id),"IDs must be unique");ids.add(l.id);
     }
@@ -41,8 +41,17 @@ for(const preset of builtInPresets){
       assert(layer.width>0&&layer.height>0);
       assert([layer.x,layer.y,layer.width,layer.height,layer.opacity,layer.rotation].every(Number.isFinite));
       if(layer.kind==="text"){texts++; assert(layer.autoFit); assert(layer.text.length);assert.equal(layer.rotation,0);assert(fontFamilies.includes(layer.textStyle.fontFamily));assert(layer.textStyle.lineHeight>=.9);}
-      else if(layer.kind==="shape"){shapes++;assert(layer.shape.kind);}
-      else {frames++;assert.equal(layer.assetId,presetPhotoId(preset.id,index));assert(layer.frame);assert.equal(layer.width,1080);assert.equal(layer.height,1350);const photo=presetPhotoPath(layer.assetId);assert(photo);const bytes=fs.readFileSync(path.join(root,"public",photo));assert(bytes.length>5000);assert.equal(bytes[0],0xff);assert.equal(bytes[1],0xd8);}
+      else if(layer.kind==="shape"){shapes++;assert(layer.shape.kind);if(layer.shape.artwork){vectors++;assert(layer.name);assert(/^[MLHVQCZASTE0-9. ,\s+-]+$/i.test(layer.shape.artwork.path));assert(!/url|<|>/i.test(layer.shape.artwork.path));}}
+      else {
+        frames++;assert(layer.assetId===presetPhotoId(preset.id,index)||layer.assetId===presetSceneId(index));
+        assert(layer.frame&&layer.name&&layer.sourceRegion);
+        const r=layer.sourceRegion;assert(r.x>=0&&r.y>=0&&r.width>0&&r.height>0&&r.x+r.width<=1.00001&&r.y+r.height<=1.00001);
+        if(layer.mask){masks++;assert(layer.mask.points.length>=3);assert(layer.mask.points.every(p=>p.x>=-1e-9&&p.y>=-1e-9&&p.x<=1+1e-9&&p.y<=1+1e-9));}
+        // No full composite slide may be placed as a full-bleed photo. Only
+        // clean night scenes and genuine office photography are exceptions.
+        if(layer.width===1080&&layer.height===1350&&r.width===1&&r.height===1)assert(layer.assetId===presetSceneId(index)||(preset.id==="bold-brand"&&index===1));
+        const photo=presetPhotoPath(layer.assetId);assert(photo);const bytes=fs.readFileSync(path.join(root,"public",photo));assert(bytes.length>5000);assert.equal(bytes[0],0xff);assert.equal(bytes[1],0xd8);
+      }
     }
   }
   const fresh=makePresetDraft(preset.id);
@@ -67,14 +76,19 @@ for(const preset of builtInPresets){
   const replaced=cmd.replaceImageLayer(draft,photoSlide.id,frame.id,media);
   const replacement=replaced.slides.find(s=>s.id===photoSlide.id).floating.find(l=>l.id===frame.id);
   assert.equal(replacement.assetId,media.id);
+  assert.equal(replacement.sourceRegion,undefined);assert.deepEqual(replacement.mask,frame.mask);
   for(const k of ["x","y","width","height","rotation","frame"])assert.deepEqual(replacement[k],frame[k]);
+  const vector=oldSlide.floating.find(l=>l.kind==="shape"&&l.shape.artwork);
+  const recolored=cmd.updateShapeProps(draft,oldSlide.id,vector.id,{fill:"#123456",artwork:{...vector.shape.artwork,textureStrength:.8}});
+  const editedVector=recolored.slides[0].floating.find(l=>l.id===vector.id);assert.equal(editedVector.shape.fill,"#123456");assert.equal(editedVector.shape.artwork.textureStrength,.8);
+  assert.equal(editedVector.shape.artwork.path,vector.shape.artwork.path);
   const copy=cmd.duplicateLayer(draft,photoSlide.id,frame.id);
   assert.equal(copy.slides.find(s=>s.id===photoSlide.id).floating.at(-1).assetId,frame.assetId);
   const newFrame=cmd.addPhotoFrame(draft,oldSlide.id,"new-frame");
   assert.equal(newFrame.slides[0].floating.at(-1).id,"new-frame");
   assert.deepEqual(migrateDraft(JSON.parse(JSON.stringify(draft))),draft);
 }
-assert.equal(total,36);assert.equal(frames,36);assert.equal(presetPhotoPath("unrelated"),undefined);assert.equal(presetPhotoPath("preset-photo-v2-blue-journal-7"),undefined);
+assert.equal(total,36);assert(frames>=30&&masks>=25&&vectors>=180);assert.equal(presetPhotoPath("unrelated"),undefined);assert.equal(presetPhotoPath("preset-photo-v2-blue-journal-7"),undefined);
 const {fontInfo,typePresets,textCSS}=load(path.join(root,"src/lib/textStyle.ts"));
 assert.equal(Object.keys(fontInfo).length,10);
 assert.equal(typePresets.length,4);
@@ -100,7 +114,7 @@ console.log("Typography: ten named family mappings, four type styles, 99 aligned
 
 assert.equal(blankSlide("freeform").content.body,"");
 assert.notEqual(blankSlide().content.body,"");
-console.log(`OK: ${builtInPresets.length} presets, ${total} slides, ${texts} editable text layers, ${shapes} editable shapes, ${frames} populated replaceable photo compositions; editing, copy, geometry, ratio and round-trip verified.`);
+console.log(`OK: ${builtInPresets.length} presets, ${total} slides, ${texts} editable text layers, ${shapes} editable shapes, ${frames} independent photo windows, ${vectors} vector layers and ${masks} masked photos; editing, copy, geometry, ratio and round-trip verified.`);
 
 // The gallery is a build-time catalog of reusable page designs, not full canvases.
 const gallery=JSON.parse(fs.readFileSync(path.join(root,"src/data/templateGallery.json"),"utf8"));
@@ -111,7 +125,7 @@ assert.equal(new Set(gallery.map(t=>t.coverIndex)).size,19);
 for(const theme of gallery){
   assert.deepEqual(theme.pages.map(p=>p.index),Array.from({length:theme.pages.length},(_,i)=>i));
   if(theme.source==="penpot")assert(fs.statSync(path.join(root,"public/template-previews",theme.source+"-"+theme.id+".webp")).size>0);
-  else assert.equal(theme.pages.length,PRESET_PAGE_COUNT);
+  else {assert.equal(theme.pages.length,PRESET_PAGE_COUNT);assert.equal(theme.category,"design-tick");}
 }
 assert(fs.statSync(path.join(root,"public/template-previews/covers.webp")).size>0);
 const original=makePresetDraft(builtInPresets[0].id,1440);
@@ -151,7 +165,7 @@ for(const theme of builtInPresets){
     for(const [i,t] of ts.entries()){
       assert(t.x>=48&&t.y>=20&&t.x+t.width<=1032&&t.y+t.height<=1325,"Safe text bounds: "+t.text);
       assert(!ts.slice(i+1).some(other=>overlap(t,other)),"Text/text region collision: "+t.text);
-      assert.equal(ps.length,1); // intentional background + text
+      // Photograph and vector overlap is intentional and authored; only live text/text boxes are collision-gated.
     }
     const before=JSON.stringify(slide),projection=compositionSlide(slide);
     assert.equal(JSON.stringify(slide),before,"Review must never modify the user draft.");
@@ -167,7 +181,14 @@ for(const theme of builtInPresets){
     }
   }
 }
-assert.equal(reviewedPages,36);assert.equal(photoSlots,36);
+assert.equal(reviewedPages,36);assert.equal(photoSlots,frames);
+const {photoClip,validSourceRegion,sourceWindow}=load(path.join(root,"src/lib/photoWindow.ts"));
+const masked=makePresetDraft("blue-journal").slides[0].floating.find(l=>l.mask);
+assert(masked&&photoClip(masked).startsWith("polygon("));assert(validSourceRegion(masked.sourceRegion));
+assert.equal(sourceWindow({x:.25,y:.5,width:.5,height:.5}).left,"-50%");
+assert.equal(validSourceRegion({x:1,y:0,width:1,height:1}),undefined);
+const maskDraft=makePresetDraft("blue-journal"), maskedLayer=maskDraft.slides[0].floating.find(l=>l.mask);
+assert.equal(cmd.updateFloatingElement(maskDraft,maskDraft.slides[0].id,maskedLayer.id,{mask:null}).slides[0].floating.find(l=>l.id===maskedLayer.id).mask,undefined);
 const sampleReview=compositionSlide({...original.slides[0],photo:{...original.slides[0].photo,assetId:"test-private-photo"}});
 assert.equal(sampleReview.photo.assetId,"");
-console.log("Design gates: 36 native pages, 36 generated photo layers, safe text bounds, no text collisions, non-destructive geometric review.");
+console.log("Design gates: 36 native pages, layered SVG/photographic designs, safe text bounds, no text collisions, non-destructive geometric review.");

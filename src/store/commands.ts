@@ -164,7 +164,7 @@ export const updateFloatingElement = (
   layerId: string,
   patch: LayerPatch,
 ) => {
-  const { crop, flipX, flipY, frame, ...geometryPatch } = patch;
+  const { crop, flipX, flipY, frame, mask, sourceRegion, ...geometryPatch } = patch;
   return change(d, id, (s) => ({
     ...s,
     floating: s.floating.map((l) => {
@@ -182,7 +182,7 @@ export const updateFloatingElement = (
         }
       }
       let updated = normalize(isImageLayer(l)
-        ? { ...l, ...next, crop: crop ?? l.crop, flipX: flipX ?? l.flipX, flipY: flipY ?? l.flipY, frame: frame ?? l.frame }
+        ? { ...l, ...next, crop: crop ?? l.crop, flipX: flipX ?? l.flipX, flipY: flipY ?? l.flipY, frame: frame ?? l.frame, ...(mask===undefined?{}:{mask:mask??undefined}), ...(sourceRegion===undefined?{}:{sourceRegion:sourceRegion??undefined}) }
         : { ...l, ...next });
       if (l.lockAspect && (next.width !== undefined || next.height !== undefined)) {
         const ratio = l.width / l.height;
@@ -438,5 +438,5 @@ export function placeAsset(
 export const replaceImageLayer = (d: Draft, slideId: string, layerId: string, media: Media): Draft =>
   change(addMedia(d,[media]),slideId,s=>({...s,floating:s.floating.map(l=>
     l.id===layerId&&isImageLayer(l)&&!l.locked&&!l.hidden
-      ? {...l,assetId:media.id,crop:{...defaultCrop}} : l
+      ? {...l,assetId:media.id,crop:{...defaultCrop},sourceRegion:undefined} : l
   )}));

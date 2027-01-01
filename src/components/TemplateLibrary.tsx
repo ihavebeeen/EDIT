@@ -94,7 +94,7 @@ export default function TemplateLibrary({initialTab,initialTheme,initialMode,onA
   const themes=useMemo(()=>galleryThemes(templates),[templates]);
   const theme=ref?themes.find(t=>themeKey(t.ref)===themeKey(ref)):undefined;
   const staticCount=themes.filter(t=>t.coverIndex!==undefined).length;
-  const shown=themes.filter(t=>(tab==="all"||t.ref.source===tab)&&
+  const shown=themes.filter(t=>(tab==="all"||(tab==="built-in"?t.category==="design-tick":t.ref.source===tab))&&
     (t.name+" "+t.description).toLowerCase().includes(search.trim().toLowerCase()));
   useEffect(()=>{
     let active=true;listPenpotTemplates().then(items=>{if(active)setTemplates(items);}).catch(e=>{if(active)setError(String(e instanceof Error?e.message:e));});
@@ -116,7 +116,7 @@ export default function TemplateLibrary({initialTab,initialTheme,initialMode,onA
     {!theme?<>
       <div className="gallery-heading"><div><h3>템플릿 선택</h3><p>마음에 드는 디자인을 고른 다음 필요한 페이지를 선택하세요.</p></div><span>{themes.length}종</span></div>
       <div className="preset-tabs" aria-label="템플릿 분류">
-        {([["all","전체"],["built-in","기본"],["penpot","내 디자인"]] as const).map(([key,name])=><button key={key} aria-pressed={tab===key} onClick={()=>setTab(key)}>{name}</button>)}
+        {([["all","전체"],["built-in","디자인틱"],["penpot","내 디자인"]] as const).map(([key,name])=><button key={key} aria-pressed={tab===key} onClick={()=>setTab(key)}>{name}</button>)}
       </div>
       <label className="gallery-search"><Search size={16}/><input aria-label="템플릿 검색" placeholder="디자인 이름으로 검색" value={search} onChange={e=>setSearch(e.target.value)}/></label>
       <div className="theme-grid">

@@ -24,6 +24,8 @@ export type Photo = {
 };
 export type LayerGeometry = {
   id: string;
+  /** User-facing name for authored design layers. */
+  name?: string;
   x: number;
   y: number;
   width: number;
@@ -62,7 +64,23 @@ export const shapeKinds = [
   "plaid",
 ] as const;
 export type ShapeKind = (typeof shapeKinds)[number];
+/** Normalized SVG geometry; no arbitrary HTML, SVG scripts or external URLs. */
+export type VectorArtwork = {
+  path: string;
+  paint?: "fill" | "stroke";
+  pattern?: "grid" | "stripe" | "checker" | "plaid" | "ruled";
+  patternSize?: number;
+  texture?: "paper" | "print" | "fabric";
+  /** 0–1 intensity. The effect follows the vector contour. */
+  textureStrength?: number;
+  gradient?: "vertical" | "diagonal" | "radial";
+  shadow?: number;
+};
+export type SourceRegion = { x:number; y:number; width:number; height:number };
+/** Normalized polygon in the image frame; preserved when replacing the image. */
+export type PhotoMask = { points: Point[] };
 export type ShapeProps = {
+  artwork?: VectorArtwork;
   kind: ShapeKind;
   text: string;
   fontSize: number;
@@ -82,6 +100,9 @@ export type ImageLayer = LayerGeometry & {
   flipY?: boolean;
   /** An empty assetId is a native, replaceable photo frame. */
   frame?: { background: string; borderColor: string; borderWidth: number; radius: number };
+  /** Crop to a particular photo in a bundled image without exposing its surrounding art. */
+  sourceRegion?: SourceRegion;
+  mask?: PhotoMask;
 };
 export type ShapeLayer = LayerGeometry & {
   kind: "shape";
@@ -120,6 +141,7 @@ export type TextLayer = LayerGeometry & {
 export type FloatingElement = ImageLayer | ShapeLayer | TextLayer;
 export type LayerPatch = Partial<Omit<LayerGeometry, "id"> & {
   crop: Crop; flipX: boolean; flipY: boolean; frame: NonNullable<ImageLayer["frame"]>;
+  mask: PhotoMask | null; sourceRegion: SourceRegion | null;
 }>;
 export type AlignTarget = "left" | "center-x" | "right" | "top" | "center-y" | "bottom";
 export const isImageLayer = (l: FloatingElement): l is ImageLayer =>

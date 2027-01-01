@@ -4,7 +4,8 @@ import {
   type TextMark,
 } from "../types/schema";
 import { shapeDefaults } from "./shapeGeometry";
-import { presetPhotoId, PRESET_PAGE_COUNT } from "./presetPhotography";
+import { PRESET_PAGE_COUNT } from "./presetPhotography";
+import { addPresetArtwork } from "./presetArtwork";
 
 // Art direction and photographs are part of the page. Text remains live,
 // including separately editable emphasis, notes, labels and sign-offs.
@@ -49,11 +50,8 @@ function tag(s:Slide,box:Box,value:string,fill:string,ink:string,size=32) {
 function page(id:PresetId,i:number,bg:string,ink:string,accent:string):Slide{
   const s=blankSlide("freeform");
   s.style={...s.style,background:bg,color:ink,accent};
-  // A real photo composition, below all text. It can be moved, cropped, hidden,
-  // duplicated, replaced via the existing photo frame UI, or locked by the user.
-  const photo:ImageLayer={...geom([0,0,W,H]),kind:"image",assetId:presetPhotoId(id,i),crop:{...defaultCrop,fit:"fill"},
-    frame:{background:bg,borderColor:bg,borderWidth:0,radius:0}};
-  s.floating.push(photo);return s;
+  addPresetArtwork(s,id,i);
+  return s;
 }
 function pages(id:PresetId,paint:(s:Slide,i:number)=>void,bg:string,ink:string,accent:string) {
   return Array.from({length:PRESET_PAGE_COUNT},(_,i)=>{

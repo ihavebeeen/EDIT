@@ -106,9 +106,9 @@ const EDITABLE = "input,textarea,select,[contenteditable=true],[contenteditable=
 const isEditing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || !!target.closest(EDITABLE));
 const layerLabel = (l: FloatingElement, draft: Draft) =>
-  l.kind === "text" ? "텍스트 · " + (l.text || "빈 텍스트") :
+  l.name ?? (l.kind === "text" ? "텍스트 · " + (l.text || "빈 텍스트") :
   l.kind === "shape" ? shapeNames[l.shape.kind] + (l.shape.text ? " · " + l.shape.text : "") :
-  draft.media.find(m => m.id === l.assetId)?.name ?? (l.frame ? "사진 프레임" : "이미지");
+  draft.media.find(m => m.id === l.assetId)?.name ?? (l.frame ? "사진 프레임" : "이미지"));
 
 type MobilePane = "canvas" | "slides" | "media" | "properties";
 type ExportFile = { blob: Blob; name: string; url: string };
@@ -2112,7 +2112,8 @@ export default function App() {
                             if(file)void replaceLayerPhoto(file,{draftId:draft.id,slideId:slide.id,layerId:selectedLayer.id});
                           }}/>
                         </label>
-                        {selectedLayer.frame && <>
+                        {selectedLayer.mask && <div className="layer-tools"><button className="button secondary" onClick={()=>layerChange(selectedLayer.id,{mask:null})}>사진 마스크 해제</button></div>}
+                        {selectedLayer.frame && !selectedLayer.mask && <>
                           <Range label="프레임 곡률" value={selectedLayer.frame.radius} min={0} max={520} onChange={radius=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,radius}})} begin={begin} end={end}/>
                           <Range label="프레임 테두리" value={selectedLayer.frame.borderWidth} min={0} max={60} onChange={borderWidth=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderWidth}})} begin={begin} end={end}/>
                           <label className="color-row"><span>프레임 배경색</span><input type="color" aria-label="프레임 배경색" value={selectedLayer.frame.background} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,background:e.target.value}})}/></label>

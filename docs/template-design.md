@@ -1,3 +1,32 @@
+# Design-tick — editable SVG / photography update
+
+The six native theme families (36 pages) are now classified as **디자인틱**
+in the template gallery. Each new draft contains separate vector designs,
+native text layers, and independently replaceable photo windows. No full
+decorated composition is used as a backdrop. Earlier drafts and their
+versioned v2 photo references remain readable.
+
+- SVG shapes use a normalized path, fill/stroke, editable pattern colors and
+  spacing, procedural paper/print/fabric surface texture, gradients and shadow.
+  They are ordinary shape layers with normal selection, transformation,
+  visibility, duplication, undo and layer ordering.
+- Photo windows refer to precise regions of the earlier generated photo art.
+  Hand-authored polygon masks isolate the photographic parts; sticker outline,
+  paper frames and decorations are now separate vector layers. These masks
+  are approximations rather than pixel-perfect segmentation. Replacing a
+  photograph clears the source window, preserves the frame and mask, and
+  lets the user crop the new photo. Masks can also be removed.
+- Night scrapbook uses six new clean photographic backgrounds in
+  public/presets/v3/, generated as a 3×2 contact sheet of dark Paris,
+  greenhouse, river, airplane, and library scenes with no overlay graphics.
+- Template list and page previews use the actual editable layers. The
+  existing Penpot-derived templates and prior saved draft data are preserved.
+
+The design remains page-based rather than a shared panoramic canvas: stylistic
+continuity does not imply a seamless multi-page artboard.
+
+---
+
 # Carousel art direction — photographic presets (v2.8)
 
 The six native themes now each contain six finished photo compositions:
