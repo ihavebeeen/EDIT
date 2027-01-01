@@ -2081,6 +2081,8 @@ html { -webkit-text-size-adjust: 100%; }
 
 /* Source-design templates and private image slots. */
 .template-open { margin-bottom: 8px; }
+.template-entry { padding: 0 var(--space-3) var(--space-2); flex-shrink:0; }
+.template-preview { width:76px; height:95px; border-radius:4px; overflow:hidden; flex-shrink:0; display:grid; place-items:center; background:var(--surface, #e6e8e5); }
 .template-library { overflow: auto; }
 .template-private-info { padding: 12px; border: 1px solid var(--border, #d6d9d7); border-radius: 10px; margin: 12px 0 18px; }
 .template-private-info p { margin: 6px 0 0; font-size: var(--text-sm, 13px); line-height: 1.5; }

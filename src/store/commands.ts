@@ -345,6 +345,14 @@ export const removeShape = (d: Draft, slideId: string, layerId: string) =>
       (l) => !(l.id === layerId && l.kind === "shape" && !l.locked),
     ),
   }));
+// The original Penpot design image files are not reusable library assets.
+// Keep their stable IDs and underlying blobs for existing drafts and templates.
+export const isOriginalDesignPhoto = (path:string,id?:string):boolean => !!id?.startsWith("penpot-img-") && path.replace(/\\/g,"/").normalize("NFC").startsWith("원본 디자인 사진/");
+export const isTemplateOnlyAsset = (a: AssetMeta): boolean => a.templateOnly === true || isOriginalDesignPhoto(a.path,a.id) || (a.id.startsWith("penpot-img-")&&a.category==="원본 디자인 사진");
+export const separateTemplateAssets = (catalog: AssetCatalog): AssetCatalog => {
+  const assets=catalog.assets.filter(a=>!isTemplateOnlyAsset(a));
+  return assets.length!==catalog.assets.length?{...catalog,assets}:catalog;
+};
 // Library is global. Replacing hides old entries, but retains originals for drafts/undo.
 export const importAssetPack = (
   catalog: AssetCatalog,
@@ -352,15 +360,15 @@ export const importAssetPack = (
   mode: ImportMode,
 ): AssetCatalog => {
   const ids = new Set(assets.map((a) => a.id));
-  return {
+  return separateTemplateAssets({
     version: 1,
     assets: [
       ...catalog.assets
         .filter((a) => !ids.has(a.id))
         .map((a) => (mode === "replace" ? { ...a, visible: false } : a)),
-      ...assets.map((a) => ({ ...a, visible: true })),
+      ...assets.map((a) => ({ ...a, visible: !isTemplateOnlyAsset(a) })),
     ],
-  };
+  });
 };
 export function placeAsset(
   d: Draft,

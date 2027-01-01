@@ -739,7 +739,7 @@ function SlideCanvas({
                     (l.crop ?? legacyCrop).y +
                     "%",
                 }}
-              /> : <div className="missing-template-image"><span>이미지 등록 필요</span></div>}
+              /> : <div className="missing-template-image"><span>{l.assetId.startsWith("template-slot-")?"사진 자리":"이미지 등록 필요"}</span></div>}
             </div>
           )}
           {isSelected("layer", l.id) && !l.locked && (

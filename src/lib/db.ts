@@ -114,7 +114,7 @@ export async function getAssetBlob(id: string) {
   return fromStored(asset?.render);
 }
 type StoredAssetPayload = { meta: AssetMeta; original: StoredBlob; render: StoredBlob; thumb: StoredBlob };
-async function storeAssetPack(catalog: AssetCatalog, payloads: StoredAssetPayload[]) {
+async function storeAssetPack(catalog: AssetCatalog, payloads: StoredAssetPayload[], removedIds:string[]=[]) {
   const d = await db();
   return new Promise<void>((resolve, reject) => {
     const tx = d.transaction(["assetMeta", "assetBlobs", "assetThumbs"], "readwrite"),
@@ -126,6 +126,9 @@ async function storeAssetPack(catalog: AssetCatalog, payloads: StoredAssetPayloa
     tx.onerror = (event) => { requestError = (event.target as IDBRequest).error ?? null; reject(requestError ?? tx.error); };
     tx.onabort = () => reject(requestError ?? tx.error);
     try {
+      // Unlist legacy template photos. Existing drafts can still resolve their
+      // image blobs by ID; never destroy user edits or original draft content.
+      removedIds.forEach(id=>{meta.delete(id);thumbs.delete(id);});
       catalog.assets.forEach(a => meta.put(a));
       payloads.forEach(a => {
         blobs.put({ original: a.original, render: a.render }, a.meta.id);
@@ -137,16 +140,16 @@ async function storeAssetPack(catalog: AssetCatalog, payloads: StoredAssetPayloa
     }
   });
 }
-export async function commitAssetPack(catalog: AssetCatalog, payloads: AssetPayload[]) {
+export async function commitAssetPack(catalog: AssetCatalog, payloads: AssetPayload[], removedIds:string[]=[]) {
   if (!useByteRecords) {
-    try { return await storeAssetPack(catalog, payloads); }
+    try { return await storeAssetPack(catalog, payloads,removedIds); }
     catch (error) { if (!blobError(error)) throw error; useByteRecords = true; }
   }
   const stored: StoredAssetPayload[] = [];
   for (const item of payloads) {
     stored.push({ meta: item.meta, original: await asBytes(item.original), render: await asBytes(item.render), thumb: await asBytes(item.thumb) });
   }
-  return storeAssetPack(catalog, stored);
+  return storeAssetPack(catalog, stored,removedIds);
 }
 export async function loadUrls(d: Draft) {
   const ids = new Set(d.media.map((m) => m.id));

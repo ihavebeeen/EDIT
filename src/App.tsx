@@ -74,7 +74,7 @@ import { sameJson } from "./lib/jsonEqual";
 import AssetLibrary, { ShapeLibrary } from "./components/AssetLibrary";
 import TemplateLibrary from "./components/TemplateLibrary";
 import PrivateCloudPanel from "./components/PrivateCloudPanel";
-import { downloadPrivatePack, downloadHostedPack, HOSTED_PRIVATE, localPrivatePackReady } from "./lib/privateCloud";
+import { downloadPrivatePack, unpackPrivateRepositoryArchive, localPrivatePackReady, PRIVATE_PACK_INFO } from "./lib/privateCloud";
 import { loadPenpotTemplate, importPenpotTemplates, type TemplateInfo } from "./lib/penpotTemplates";
 import TextInspector from "./components/TextInspector";
 import RichTextInspector from "./components/RichTextInspector";
@@ -200,8 +200,6 @@ export default function App() {
     [assetStatus, setAssetStatus] = useState(""),
     [templateRevision, setTemplateRevision] = useState(0),
     [privateCloudReady, setPrivateCloudReady] = useState(false),
-    [libraryInitialized, setLibraryInitialized] = useState(false),
-    [hostedCloudError, setHostedCloudError] = useState(""),
     [canvasOver, setCanvasOver] = useState(false),
     [storageBlocked, setStorageBlocked] = useState(false),
     [modal, setModal] = useState<"script" | "drafts" | "export" | "ai" | "templates" | "cloud" | null>(()=>new URLSearchParams(window.location.search).get("connect")==="1" ? "cloud" : null),
@@ -222,7 +220,6 @@ export default function App() {
     redo = useRef<Draft[]>([]),
     catalogRef = useRef<AssetCatalog>({ version: 1, assets: [] }),
     importing = useRef(false),
-    autoPrivateAttempt = useRef(false),
     transaction = useRef<{ base: Draft; recorded: boolean } | null>(null),
     saving = useRef(0),
     active = useRef(true),
@@ -366,7 +363,9 @@ export default function App() {
         importing.current = true;
         if (active.current) await openDraft(d);
         try {
-          const initial = await db.listAssetCatalog();
+          const stored = await db.listAssetCatalog();
+          const initial = cmd.separateTemplateAssets(stored);
+          if(initial!==stored)await db.commitAssetPack(initial,[],stored.assets.filter(cmd.isTemplateOnlyAsset).map(a=>a.id));
           setLibrary(initial);
           importing.current = true;
           const seeded = await prepareBundledAssets(
@@ -396,7 +395,6 @@ export default function App() {
         } finally {
           importing.current = false;
           setAssetStatus("");
-          setLibraryInitialized(true);
         }
       } catch (e) {
         importing.current = false;
@@ -549,16 +547,6 @@ export default function App() {
     localPrivatePackReady(catalog).then(ready=>{if(live)setPrivateCloudReady(ready);}).catch(()=>{});
     return()=>{live=false;};
   }, [catalog, templateRevision]);
-  useEffect(() => {
-    if(!HOSTED_PRIVATE||!libraryInitialized||!draftId||autoPrivateAttempt.current)return;
-    autoPrivateAttempt.current=true;
-    void (async()=>{
-      try {
-        if(await localPrivatePackReady(catalogRef.current))return;
-        await connectPrivateCloud();
-      }catch(e){setHostedCloudError(e instanceof Error?e.message:"개인 에셋 자동 등록 실패");}
-    })();
-  },[libraryInitialized,draftId]);
   async function registerAssets(
     files: File[],
     mode: ImportMode,
@@ -577,8 +565,13 @@ export default function App() {
     importing.current = true;
     setBusy("에셋 읽는 중");
     try {
-      const { items, skipped } = await expandFiles(files, (m) => setBusy(m));
-      const installedTemplates=await importPenpotTemplates(files,setBusy);
+      // GitHub's authenticated repository archive is a ZIP of the manifest and
+      // binary parts. Reassemble it locally; ordinary asset ZIPs stay unchanged.
+      const imports=await Promise.all(files.map(f=>/^EDIT-assets-[\w.-]+\.zip$/i.test(f.name)?unpackPrivateRepositoryArchive(f,setBusy):f));
+      const expanded = await expandFiles(imports, (m) => setBusy(m));
+      const {skipped}=expanded;
+      const items=expanded.items.filter(a=>!cmd.isOriginalDesignPhoto(a.path,a.stableId));
+      const installedTemplates=await importPenpotTemplates(imports,setBusy);
       if(installedTemplates)setTemplateRevision(v=>v+1);
       let failed = skipped;
       const pack =
@@ -595,7 +588,7 @@ export default function App() {
           failed++;
         }
       }
-      if (strict && (failed || !payloads.length || !installedTemplates)) throw Error("개인 팩 일부를 등록하지 못했습니다. 다시 시도해 주세요.");
+      if (strict && (failed || !payloads.length)) throw Error("개인 팩 일부를 등록하지 못했습니다. 다시 시도해 주세요.");
       if (!payloads.length) {
         toast(installedTemplates ? installedTemplates+"개 Penpot 템플릿 등록 완료" : "등록 가능한 이미지가 없습니다. 기존 목록은 유지됩니다.");
         return;
@@ -643,7 +636,7 @@ export default function App() {
       openLeft("media");
       setMediaTab("assets");
       toast(
-        payloads.length +
+          payloads.filter(p=>!cmd.isTemplateOnlyAsset(p.meta)).length +
           "개 에셋 등록" +
           (place ? " 및 배치" : "") +
           (installedTemplates ? " · 템플릿 "+installedTemplates+"개" : "")+
@@ -661,25 +654,22 @@ export default function App() {
       setBusy("");
     }
   }
-  async function connectPrivateCloud(token?:string) {
+  async function connectPrivateCloud(token:string) {
     if(importing.current || busy)throw Error("다른 등록 작업이 끝날 때까지 기다려 주세요.");
     const captured=draftRef.current;
     if(!captured)throw Error("작업실 준비 중입니다.");
     const controller=new AbortController();
     const timeout=window.setTimeout(()=>controller.abort(),120_000);
     importing.current=true;
-    setHostedCloudError("");
     setBusy("개인 비공개 팩 연결 중");
     try {
-      const {file,manifest}=token===undefined&&HOSTED_PRIVATE
-        ? await downloadHostedPack(setBusy,controller.signal)
-        : await downloadPrivatePack(token||"",setBusy,controller.signal);
+      const {file}=await downloadPrivatePack(token,setBusy,controller.signal);
       importing.current=false;
       await registerAssets([file],"append",false,undefined,true);
       const complete=await localPrivatePackReady(catalogRef.current);
       if(!complete)throw Error("등록 수량을 확인하지 못했습니다. 다시 동기화해 주세요.");
       setPrivateCloudReady(true);
-      toast(manifest.assets+"개 에셋 · "+manifest.templates+"개 템플릿 자동 등록 완료");
+      toast(PRIVATE_PACK_INFO.assets+"개 에셋 · "+PRIVATE_PACK_INFO.slides+"장 디자인 등록 완료");
     } catch(e) {
       if(controller.signal.aborted)throw Error("연결 시간이 초과되었습니다. 다시 시도해 주세요.");
       throw e;
@@ -687,6 +677,18 @@ export default function App() {
       window.clearTimeout(timeout);controller.abort();token="";
       importing.current=false;setBusy("");
     }
+  }
+  async function connectPrivateArchive(file:File) {
+    if(importing.current||busy)throw Error("다른 등록 작업이 끝날 때까지 기다려 주세요.");
+    importing.current=true;setBusy("개인 에셋 ZIP 확인 중");
+    try {
+      const unpacked=await unpackPrivateRepositoryArchive(file,setBusy);
+      importing.current=false;
+      await registerAssets([unpacked],"append",false,undefined,true);
+    }finally{importing.current=false;setBusy("");}
+    if(!await localPrivatePackReady(catalogRef.current))throw Error("개인 팩 등록 수량을 확인하지 못했습니다. 저장소 ZIP 또는 기존 개인 팩 ZIP을 선택해 주세요.");
+    setPrivateCloudReady(true);
+    toast(PRIVATE_PACK_INFO.assets+"개 에셋 · "+PRIVATE_PACK_INFO.slides+"장 디자인 등록 완료");
   }
   async function placeLibraryAsset(asset: AssetMeta, at?: Point) {
     const current = draftRef.current,
@@ -1204,7 +1206,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v2.3</small>
+            <small>개인 캐러셀 작업실 · v2.4</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1299,6 +1301,7 @@ export default function App() {
                   <Plus size={21} />
                 </IconButton>
               </div>
+              <div className="template-entry"><button className="button secondary full" onClick={()=>setModal("templates")}><LayoutTemplate size={17}/> Penpot 디자인 템플릿</button></div>
               <div className="slide-list">
                 {draft.slides.map((s, i) => (
                   <div
@@ -1378,8 +1381,7 @@ export default function App() {
                 ))}
               </div>
               <div className="left-bottom">
-                {!privateCloudReady&&<button className="button primary full template-open" onClick={()=>setModal("cloud")}><CloudDownload size={16}/> 개인 에셋 자동 연결</button>}
-                <button className="button secondary full template-open" onClick={()=>setModal("templates")}><LayoutTemplate size={17}/> Penpot 템플릿</button>
+                {!privateCloudReady&&<button className="button secondary full template-open" onClick={()=>setModal("cloud")}><CloudDownload size={16}/> 개인 에셋 팩 가져오기</button>}
                 <button className="button add-slide" onClick={createSlide}>
                   <Plus size={17} /> 슬라이드 추가
                 </button>
@@ -1410,7 +1412,7 @@ export default function App() {
               {mediaTab === "assets" ? (
                 <>
                   {assetStatus && <p className="asset-status">{assetStatus}</p>}
-                  {!privateCloudReady&&<button className="button secondary cloud-assets-button" onClick={()=>setModal("cloud")}><CloudDownload size={16}/> 개인 에셋 자동 연결</button>}
+                  {!privateCloudReady&&<button className="button secondary cloud-assets-button" onClick={()=>setModal("cloud")}><CloudDownload size={16}/> 개인 에셋 팩 가져오기</button>}
                   <AssetLibrary
                     assets={catalog.assets}
                     onImport={(files, mode) => registerAssets(files, mode)}
@@ -2228,11 +2230,11 @@ export default function App() {
         </Modal>
       )}
       {modal === "cloud" && <Modal title="개인 에셋 동기화" onClose={closeModal}>
-        <PrivateCloudPanel ready={privateCloudReady} busy={!!busy} onConnect={connectPrivateCloud} onTemplates={()=>setModal("templates")} hostedError={hostedCloudError}/>
+        <PrivateCloudPanel ready={privateCloudReady} busy={!!busy} onConnect={connectPrivateCloud} onArchive={connectPrivateArchive} onTemplates={()=>setModal("templates")}/>
       </Modal>}
       {modal === "templates" && (
         <Modal title="Penpot 디자인 템플릿" onClose={closeModal} wide>
-          <TemplateLibrary onOpen={openPenpotDesign} availableIds={new Set(catalog.assets.map(a=>a.id))} revision={templateRevision} onImport={files=>registerAssets(files,"append")} cloudReady={privateCloudReady} onCloud={()=>setModal("cloud")}/>
+          <TemplateLibrary onOpen={openPenpotDesign} revision={templateRevision} onImport={files=>registerAssets(files,"append")}/>
         </Modal>
       )}
       {modal === "drafts" && (

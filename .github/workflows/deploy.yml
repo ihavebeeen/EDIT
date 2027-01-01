@@ -26,6 +26,7 @@ jobs:
       - name: Verify public build has no private assets
         run: test ! -e private-payload && test ! -e public/private-pack
       - run: node tests/private_cloud.mjs
+      - run: node tests/builtin_templates.mjs
       - run: npm run build
       - run: test ! -e dist/private-pack
       - uses: actions/configure-pages@v5
