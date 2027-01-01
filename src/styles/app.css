@@ -2210,3 +2210,11 @@ html { -webkit-text-size-adjust: 100%; }
   .gallery-footer .button {padding:9px 10px;font-size:12px;}
   .gallery-search input{font-size:16px!important;}
 }
+
+/* Read-only geometry projection; original canvas and PNG render are untouched. */
+.composition-review-host {width:100%;display:flex;justify-content:center;overflow:hidden;}
+.composition-review-frame {position:relative;overflow:hidden;border:1px solid var(--line);box-sizing:content-box;}
+.composition-review-inner {position:absolute;left:0;top:0;transform-origin:top left;filter:grayscale(1);}
+.composition-review-inner .photo-slot {background:#a7a7a7!important;}
+.composition-review-inner .photo-placeholder {visibility:hidden;}
+.composition-review-inner .layout-full-bg>.photo-slot::after {background:none!important;}

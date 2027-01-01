@@ -43,7 +43,7 @@ import {
   FileImage,
   Pencil,
   Shapes,
-  Sparkles, Type, Share2, Lock, Unlock, Eye, EyeOff, Clipboard, FlipHorizontal2, FlipVertical2, Link2, Unlink2,
+  Sparkles, Type, Share2, ScanLine, Lock, Unlock, Eye, EyeOff, Clipboard, FlipHorizontal2, FlipVertical2, Link2, Unlink2,
 } from "lucide-react";
 import type {
   Draft,
@@ -74,6 +74,7 @@ import PhotoThumbnail from "./components/PhotoThumbnail";
 import { sameJson } from "./lib/jsonEqual";
 import AssetLibrary, { ShapeLibrary } from "./components/AssetLibrary";
 import TemplateLibrary from "./components/TemplateLibrary";
+import CompositionReview from "./components/CompositionReview";
 import { defaultThemeRef, themeName, type GalleryTheme, type ApplyMode } from "./lib/templateCatalog";
 import { makePresetDraft, type PresetId } from "./lib/carouselPresets";
 import PrivateCloudPanel from "./components/PrivateCloudPanel";
@@ -208,7 +209,7 @@ export default function App() {
     [privateCloudReady, setPrivateCloudReady] = useState(false),
     [canvasOver, setCanvasOver] = useState(false),
     [storageBlocked, setStorageBlocked] = useState(false),
-    [modal, setModal] = useState<"script" | "drafts" | "export" | "ai" | "templates" | "cloud" | null>(()=>new URLSearchParams(window.location.search).get("connect")==="1" ? "cloud" : null),
+    [modal, setModal] = useState<"script" | "drafts" | "export" | "ai" | "templates" | "cloud" | "composition" | null>(()=>new URLSearchParams(window.location.search).get("connect")==="1" ? "cloud" : null),
     [script, setScript] = useState(""),
     [draftList, setDraftList] = useState<Draft[]>([]),
     [exportScale, setExportScale] = useState<1 | 2>(1),
@@ -1264,7 +1265,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v2.6</small>
+            <small>개인 캐러셀 작업실 · v2.7</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1610,6 +1611,7 @@ export default function App() {
             </div>
             <div className="workspace-toolbar-right">
               <IconButton title="템플릿 선택" onClick={()=>openTemplateGallery("all",!!defaultThemeRef(draft))}><LayoutTemplate size={19}/></IconButton>
+              <IconButton title="구도 검토" onClick={()=>setModal("composition")}><ScanLine size={18}/></IconButton>
               <IconButton title="자유 텍스트 추가" onClick={addFreeText}><Type size={19}/></IconButton>
               <IconButton title="도형 추가" onClick={() => { openLeft("media"); setMediaTab("shapes"); }}><Shapes size={18}/></IconButton>
               <button
@@ -2317,6 +2319,7 @@ export default function App() {
       {modal === "cloud" && <Modal title="개인 에셋 동기화" onClose={closeModal}>
         <PrivateCloudPanel ready={privateCloudReady} busy={!!busy} onConnect={connectPrivateCloud} onArchive={connectPrivateArchive} onTemplates={()=>openTemplateGallery("penpot")}/>
       </Modal>}
+      {modal === "composition" && <Modal title="구도 검토" onClose={closeModal}><CompositionReview slide={slide} height={draft.height}/></Modal>}
       {modal === "templates" && (
         <Modal title="캐러셀 템플릿" onClose={closeModal} wide>
           <TemplateLibrary initialTab={templateStartTab} initialTheme={templateStartRef} initialMode={templateStartMode} onApply={applyGalleryPages} onBlank={()=>{setModal(null);createSlide();}} revision={templateRevision} onImport={files=>registerAssets(files,"append")}/>

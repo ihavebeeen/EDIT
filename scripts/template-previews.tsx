@@ -32,6 +32,11 @@ Object.assign(window,{
       urls=await loadUrls(deck);
       return deck.slides.map(info);
     },
+    geometry(index:number){
+      // Geometry-only development review. This never requests private image bytes.
+      const s=deck.slides[index];
+      return {background:s.style.background,layers:s.floating};
+    },
     async render(index:number){
       const s=deck.slides[index];
       await ensureSlideFonts(s);
@@ -39,7 +44,8 @@ Object.assign(window,{
       await document.fonts.ready;
       await Promise.all(Array.from(document.querySelectorAll("#preview img")).map(i=>(i as HTMLImageElement).decode()));
       await nextFrame();await nextFrame();await document.fonts.ready;await nextFrame();
-      return {overflow:[...document.querySelectorAll("#preview .free-text-content")].filter(e=>(e as HTMLElement).dataset.textOverflow==="true").length};
+      const text=[...document.querySelectorAll("#preview .free-text-content")].map(e=>({size:parseFloat(getComputedStyle(e).fontSize),overflow:(e as HTMLElement).dataset.textOverflow==="true",text:e.textContent??""}));
+      return {overflow:text.filter(e=>e.overflow).length,text};
     }
   }
 });

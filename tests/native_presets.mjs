@@ -133,3 +133,40 @@ assert.equal(original.slides.length,5);
 assert.deepEqual(migrateDraft(JSON.parse(JSON.stringify(inserted))).template,reference);
 assert.deepEqual(cmd.createTemplateDraft(subset,reference,"선택한 디자인").template,reference);
 console.log("Gallery: 19 themes, 129 page thumbnails; immutable insert, replace, ratio conversion and saved template reference verified.");
+
+// Composition-first quality gates for the new native templates. Text may sit
+// over deliberate background shapes, never over editable photos or other text.
+const {compositionSlide}=load(path.join(root,"src/lib/compositionReview.ts"));
+const overlap=(a,b)=>Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)>3&&Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>3;
+let reviewedPages=0,photoSlots=0;
+for(const theme of builtInPresets){
+  const d=makePresetDraft(theme.id);
+  for(const slide of d.slides){
+    reviewedPages++;
+    const ts=slide.floating.filter(l=>l.kind==="text");
+    const ps=slide.floating.filter(isImageLayer);photoSlots+=ps.length;
+    assert(ts.some(t=>t.textStyle.fontSize>=80),"Each page needs a clear primary headline.");
+    for(const [i,t] of ts.entries()){
+      assert(t.x>=60&&t.y>=75&&t.x+t.width<=1020&&t.y+t.height<=1275,"Safe text bounds: "+t.text);
+      assert(!(t.x+t.width>915&&t.y<165),"Instagram icon avoidance zone: "+t.text);
+      assert(!ts.slice(i+1).some(other=>overlap(t,other)),"Text/text region collision: "+t.text);
+      assert(!ps.some(photo=>overlap(t,photo)),"Text/photo region collision: "+t.text);
+    }
+    const before=JSON.stringify(slide),projection=compositionSlide(slide);
+    assert.equal(JSON.stringify(slide),before,"Review must never modify the user draft.");
+    assert.equal(projection.floating.filter(isImageLayer).length,0);
+    for(const t of projection.floating.filter(l=>l.kind==="text")){
+      const src=slide.floating.find(l=>l.id===t.id);
+      assert(src);for(const k of ["x","y","width","height","rotation","text"])assert.equal(t[k],src[k]);
+    }
+    for(const p of ps){
+      const proxy=projection.floating.find(l=>l.id===p.id);
+      assert.equal(proxy.kind,"shape");assert.equal(proxy.shape.kind,"rectangle");
+      for(const k of ["x","y","width","height","rotation","opacity"])assert.equal(proxy[k],p[k]);
+    }
+  }
+}
+assert.equal(reviewedPages,30);assert.equal(photoSlots,26);
+const sampleReview=compositionSlide({...original.slides[0],photo:{...original.slides[0].photo,assetId:"test-private-photo"}});
+assert.equal(sampleReview.photo.assetId,"");
+console.log("Design gates: 30 native pages, 26 photo frames, safe text bounds, no text collisions, non-destructive geometric review.");

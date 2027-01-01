@@ -1,0 +1,72 @@
+# Carousel art direction / composition review — v2.7
+
+The six native themes are fully redrawn as editable layer systems: 30 pages and
+26 empty photo frames. This updates built-in template data, not existing saved
+drafts or the user's 99 Penpot-derived page designs.
+
+## Design methodology
+
+The user's reference page had several competing focal points: a large serif
+headline, a tilted photo, a highly contrasting scalloped text panel and stars.
+The visual mass of the decorative panel competed with the main message.
+Metadata occupied the Instagram overlay area. Merely installing a new font
+would not solve these relationships.
+
+Reference material (guidance adapted to the editor; no third-party scripts or
+design assets are installed):
+- [Social Media Ad Design Skill](https://github.com/Devilkil/social-media-ad-design-skill): repository overview on creative direction and social graphics; the full skill file was unavailable during this review.
+- [Visual Hierarchy](https://github.com/SkillMedev/brand-visual-identity/blob/main/skills/visual-hierarchy/SKILL.md): define the reading order and one main focal group, size/weight/contrast before decoration.
+- [Typography System](https://github.com/SkillMedev/skills/blob/main/skills/typography-system/SKILL.md): roles and scale before font choice; line length and spacing.
+- [Canvas Design](https://github.com/anthropics/skills/blob/main/skills/canvas-design/SKILL.md): composition and rhythm are the medium, not ornament applied afterward.
+- [Frontend Design](https://github.com/anthropics/skills/blob/main/skills/frontend-design/SKILL.md): plan, build, screenshot, critique; make the theme specific and cut unnecessary ornament.
+- [Image Text Layout Skill](https://github.com/Errno722/image-text-layout-skill): the repository's stated content-plan → layout preview → contact sheet workflow.
+
+## Theme systems
+
+| Theme | Art direction | Dominant structure |
+|---|---|---|
+| Blue Journal | cobalt print journal | broad cobalt photo band, paper background, serif headline |
+| Sage Story | photo essay | muted vertical binding, asymmetric photo groups |
+| Bold Brand | graphic typography poster | black/orange spatial division, large sans display |
+| Night Scrapbook | photographic archive | graphite contact sheet, a disciplined image grid |
+| Orange Editorial | retro print poster | warm color fields, concentric circle motif |
+| Holiday Luxe | classic winter journal | restrained brass border, burgundy/forest binding |
+
+Each deck has a distinct cover, middle page roles and an ending. A consistent
+80px content margin, purposeful page progress and 24/40px spacing establish
+alignment. The primary headline is generally 90–145px; body is 38–54px with
+generous line height. Korean text is upright. A primary headline's explicit
+line breaks should not split individual Hangul words. Photos have independent
+regions — content never needs to fight the photo's tonal contrast.
+
+## Geometry-first review
+
+1. Build content areas, photo frames and text roles before detail.
+2. Render grayscale wireframes: replace imported images and graphic assets
+   with rectangular masses, text with line-length/size bars. Review reading
+   order and separation with no reliance on the photo itself.
+3. Run geometry gates (text in safety area, upper-right icon avoidance,
+   non-overlapping text and photo bounds on all 30 native pages).
+4. Render actual SlideCanvas using local fonts and empty frame fills.
+5. Inspect contact sheets; fix word breaks, low contrast and excessive detail.
+6. Re-render and commit only regenerated public WebP previews.
+
+Run with the dev server on port 5173:
+```bash
+python scripts/review-template-layouts.py
+PREVIEW_SCOPE=native python scripts/generate-template-previews.py
+npm run build
+```
+Use `CHROMIUM`, `PREVIEW_URL`, and `REVIEW_DIR` to configure the Python/Playwright
+local browser. The review utility defaults to native templates;
+`REVIEW_SCOPE=all` allows reviewing the bundled Penpot layout geometry as well.
+Rotated original layers are approximated by their unrotated bounds in the
+offline audit; original overlaps are not automatically flagged as design defects.
+The browser's **구도 검토** dialog uses the actual SlideCanvas with a non-destructive
+projection of image/shape layers to grayscale rectangles, preserving rotations,
+geometry and live text style. It works on original and native designs without
+decoding photos or writing to storage. This dialog is separate from edited and
+exported slides. It is not an automated aesthetic score or a design generator.
+
+Design choices apply to new template applications. Previously saved drafts
+remain intact; use the same theme's page replacement to adopt the new design.
