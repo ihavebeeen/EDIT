@@ -13,6 +13,7 @@ export const layouts = [
 ] as const;
 export type Layout = (typeof layouts)[number];
 export type Field = "title" | "subtitle" | "body" | "keyword";
+export type FieldBox = {width?:number;height?:number};
 export type Point = { x: number; y: number };
 export type Photo = {
   assetId: string | null;
@@ -193,6 +194,8 @@ export interface Slide {
   offsets: Record<Field, Point>;
   fieldMarks?: Partial<Record<Field, TextMark[]>>;
   fieldStyles?: Partial<Record<Field, Partial<TextStyle>>>;
+  /** Optional flow-text dimensions; absent means template-controlled sizing. */
+  fieldBoxes?: Partial<Record<Field,FieldBox>>;
   photo: Photo;
   floating: FloatingElement[];
   opinionLayout?: OpinionLayout;

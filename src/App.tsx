@@ -1303,6 +1303,7 @@ export default function App() {
           : "작업실을 준비하는 중..."}
       </div>
     );
+  const fieldElement=selection?.kind==="field"?viewport.current?.querySelector<HTMLElement>(`.interactive.slide-canvas .flow-field[data-element="${selection.id}"]`):undefined;
   const rang = (
     label: string,
     key: keyof SlideStyle,
@@ -1827,6 +1828,8 @@ export default function App() {
                         <label>글자 크기 (px)<input aria-label="글자 크기" type="number" min={12} max={240} value={selectedLayer.textStyle.fontSize} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontSize:Math.max(12,Math.min(240,+e.target.value))}));}}/></label>
                         <label>글자색<input aria-label="빠른 글자색" type="color" value={selectedLayer.textStyle.color} onPointerDown={begin} onBlur={end} onChange={e=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{color:e.target.value}))}/></label>
                       </div>
+                      <button className="button secondary full" aria-pressed={!!selectedLayer.autoFit} onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}>자동 글자 맞춤 · {selectedLayer.autoFit?"켜짐":"꺼짐"}</button>
+                      {fitResult?.id===selectedLayer.id&&<p className="layer-control-note">실제 크기 {fitResult.size}px{fitResult.overflow?" · 박스 밖으로 넘침":""}</p>}
                     </Section>}
                     {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="이미지 도구"><button className="button secondary full inspector-cutout" onClick={()=>openCutout()}><Scissors size={16}/> 이미지 누끼 작업실 열기</button></Section>}
                     <Section title="위치 및 박스 크기">
@@ -1887,17 +1890,6 @@ export default function App() {
                         onFormat={patch=>applyRichFormat("layer",selectedLayer.id,selectedLayer.text,patch)}
                         begin={begin} end={end}
                       />
-                      <Section title="텍스트 박스">
-                        <button className="button secondary auto-fit-toggle" aria-pressed={!!selectedLayer.autoFit}
-                          onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}>
-                          텍스트 박스 자동 맞춤 · {selectedLayer.autoFit ? "켜짐" : "꺼짐"}
-                        </button>
-                        {fitResult?.id === selectedLayer.id && <p className="layer-control-note" aria-live="polite">
-                          실제 글자 크기: <strong>{fitResult.size}px</strong>{selectedLayer.autoFit ? " · 설정 크기는 최대값입니다." : ""}
-                          {fitResult.overflow && " · 박스 밖으로 넘치는 텍스트가 있습니다."}
-                        </p>}
-                        <p className="layer-control-note">캔버스에서 더블클릭해 직접 편집하거나 박스를 조절하세요.</p>
-                      </Section>
                       <TextInspector title="상세 텍스트 스타일" value={selectedLayer.textStyle} begin={begin} end={end} box hidePrimary
                         onStraighten={()=>mutate(d=>cmd.updateTextLayer(cmd.updateFloatingElement(d,slide.id,selectedLayer.id,{rotation:0}),slide.id,selectedLayer.id,undefined,{italic:false}))}
                         onChange={patch=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,patch))}/>
@@ -2066,9 +2058,11 @@ export default function App() {
                   onReset={() => mutate(d => cmd.updateFieldStyle(d, slide.id, selection.id, null))}
                   begin={begin} end={end}
                 />}
-                {rightTab==="edit"&&selection?.kind==="field"&&<Section title="텍스트 위치">
+                {rightTab==="edit"&&selection?.kind==="field"&&<Section title="텍스트 위치 및 박스">
                   <div className="position-grid">{(["x","y"] as const).map(k=><label key={k}>{k.toUpperCase()}<input aria-label={k==="x"?"텍스트 X 위치":"텍스트 Y 위치"} type="number" value={slide.offsets[selection.id][k]} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.setElementOffset(d,slide.id,selection.id,{...slide.offsets[selection.id],[k]:Number(e.target.value)}));}}/></label>)}</div>
-                  <p className="layer-control-note">고정 레이아웃의 기본 문구입니다. 자유 텍스트 레이어는 박스의 너비·높이까지 조정할 수 있습니다.</p>
+                  <div className="position-grid">{(["width","height"] as const).map(k=><label key={k}>{k==="width"?"박스 너비":"박스 높이"} (px)<input aria-label={k==="width"?"기본 텍스트 박스 너비":"기본 텍스트 박스 높이"} type="number" min={20} max={2880} value={slide.fieldBoxes?.[selection.id]?.[k]??""} placeholder={String(Math.max(20,k==="width"?fieldElement?.offsetWidth??1080:fieldElement?.offsetHeight??60))} onFocus={begin} onBlur={end} onChange={e=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,{[k]:e.target.value===""?undefined:Number(e.target.value)}))}/></label>)}</div>
+                  <button className="button secondary full" onClick={()=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,null))}>자동 박스 크기 복원</button>
+                  <p className="layer-control-note">빈 값이면 템플릿이 크기를 자동 조절합니다. 높이를 줄이면 문구가 잘릴 수 있습니다.</p>
                 </Section>}
                 {rightTab==="edit"&&selection?.kind==="photo"&&slide.photo.assetId&&<Section title="사진 도구"><button className="button secondary full" onClick={()=>openCutout()}><Scissors size={16}/> 누끼 작업실 열기</button></Section>}
                 <Section title="배치 프리셋">

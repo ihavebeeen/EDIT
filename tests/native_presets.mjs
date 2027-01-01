@@ -257,3 +257,14 @@ await import("./opinion_presets.mjs");
   assert.equal(d.slides[0],s);
 }
 console.log("Contextual inspector: immutable front/back layering, locked and hidden protection verified.");
+
+{
+  const d=makePresetDraft("blue-journal"),s=d.slides[0];
+  const b=cmd.setFieldBox(d,s.id,"title",{width:460,height:118});
+  assert.deepEqual(b.slides[0].fieldBoxes.title,{width:460,height:118});
+  assert.equal(d.slides[0].fieldBoxes,undefined);
+  const partial=cmd.setFieldBox(b,s.id,"title",{width:undefined});
+  assert.deepEqual(partial.slides[0].fieldBoxes.title,{height:118});
+  assert.equal(cmd.setFieldBox(partial,s.id,"title",null).slides[0].fieldBoxes.title,undefined);
+}
+console.log("Legacy text box sizing and automatic reset verified.");

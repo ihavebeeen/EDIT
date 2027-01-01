@@ -10,6 +10,7 @@ import {
 } from "react";
 import type {
   Field,
+  FieldBox,
   FloatingElement,
   LayerPatch,
   Point,
@@ -136,6 +137,7 @@ function TextField({
   list,
   typography,
   marks,
+  box,
 }: {
   field: Field;
   text: string;
@@ -147,6 +149,7 @@ function TextField({
   list?: boolean;
   typography?: Partial<TextStyle>;
   marks?: TextMark[];
+  box?: FieldBox;
 }) {
   const editable = interactive && !!handlers;
   const { ref, composing } = useTextPaint(text, marks, editable);
@@ -176,7 +179,7 @@ function TextField({
         (!text ? " field-empty" : "")
       }
       data-element={field}
-      style={{ transform: "translate(" + offset.x + "px," + offset.y + "px)", ...textCSS(typography) }}
+      style={{ transform: "translate(" + offset.x + "px," + offset.y + "px)", ...textCSS(typography), ...(box?.width?{width:box.width,maxWidth:"none"}:{}), ...(box?.height?{height:box.height}:{}) }}
       onPointerDown={(e) => {
         if (editable) {
           e.stopPropagation();
@@ -196,7 +199,7 @@ function TextField({
       <div
         ref={ref}
         className="field-text"
-        style={{textWrap:typography?.wrap==="natural"?"wrap":typography?.wrap==="balanced"?"balance":undefined}}
+        style={{textWrap:typography?.wrap==="natural"?"wrap":typography?.wrap==="balanced"?"balance":undefined,...(box?.height?{height:"100%",overflow:"hidden"}:{})}}
         contentEditable={editable ? editableMode : false}
         suppressContentEditableWarning
         spellCheck={false}
@@ -604,6 +607,7 @@ function SlideCanvas({
       list={layout === "list" && id === "body"}
       typography={slide.fieldStyles?.[id]}
       marks={slide.fieldMarks?.[id]}
+      box={slide.fieldBoxes?.[id]}
     />
   );
   const hasSlot = [
