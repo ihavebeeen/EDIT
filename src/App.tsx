@@ -77,6 +77,7 @@ import TemplateLibrary from "./components/TemplateLibrary";
 import CompositionReview from "./components/CompositionReview";
 import { defaultThemeRef, themeName, type GalleryTheme, type ApplyMode } from "./lib/templateCatalog";
 import { makePresetDraft, type PresetId } from "./lib/carouselPresets";
+import { opinionPhoto, hasOpinionSlots } from "./lib/opinionLayout";
 import PrivateCloudPanel from "./components/PrivateCloudPanel";
 import { downloadPrivatePack, unpackPrivateRepositoryArchive, localPrivatePackReady, PRIVATE_PACK_INFO } from "./lib/privateCloud";
 import { loadPenpotTemplate, importPenpotTemplates } from "./lib/penpotTemplates";
@@ -720,6 +721,12 @@ export default function App() {
           [asset.id]: URL.createObjectURL(blob),
         });
       }
+      const target=draftRef.current?.slides.find(s=>s.id===slideId);
+      const opinion=target?.opinionLayout?opinionPhoto(target):undefined;
+      if(at&&opinion&&!opinion.locked&&!opinion.hidden&&at.x>=opinion.x&&at.x<=opinion.x+opinion.width&&at.y>=opinion.y&&at.y<=opinion.y+opinion.height){
+        mutate(d=>cmd.replaceImageLayer(d,slideId,opinion.id,{id:asset.id,name:asset.name,type:asset.type,width:asset.width,height:asset.height,source:"asset"}));
+        selectElement({kind:"layer",id:opinion.id});return;
+      }
       const id = uid();
       mutate((d) => cmd.placeAsset(d, slideId, asset, id, at));
       selectElement({ kind: "layer", id });
@@ -776,6 +783,12 @@ export default function App() {
     }
     try {
       const files = await readDrop(e.dataTransfer);
+      const current=draftRef.current,opinion=slide?.opinionLayout?opinionPhoto(slide):undefined;
+      if(current&&slide&&at&&opinion&&!opinion.locked&&!opinion.hidden&&files.length===1&&
+        /\.(png|webp|jpe?g|avif|heic|heif)$/i.test(files[0].name)&&
+        at.x>=opinion.x&&at.x<=opinion.x+opinion.width&&at.y>=opinion.y&&at.y<=opinion.y+opinion.height){
+        await replaceLayerPhoto(files[0],{draftId:current.id,slideId:slide.id,layerId:opinion.id});return;
+      }
       if (files.some((f) => /\.zip$/i.test(f.name)))
         await registerAssets(files, "append");
       else await registerAssets(files, "append", true, at);
@@ -849,6 +862,13 @@ export default function App() {
   }
   function applyMedia(m: Media) {
     if (!slide) return;
+    const opinion=opinionPhoto(slide);
+    if(slide.opinionLayout&&opinion){
+      if(opinion.locked||opinion.hidden){toast("사진 레이어 잠금 또는 숨김을 해제하세요.");return;}
+      mutate(d=>cmd.replaceImageLayer(d,slide.id,opinion.id,m));
+      selectElement({kind:"layer",id:opinion.id});
+      return;
+    }
     mutate((d) => {
       const target = d.slides.find((s) => s.id === slide.id)!;
       const hasSlot = [
@@ -1766,6 +1786,13 @@ export default function App() {
                     }
                   />
                 </Section>
+                {slide.opinionLayout&&slide.layout==="freeform"&&<Section title="사견형 자동 배치">
+                  <button className="button secondary full" aria-pressed={slide.opinionLayout.auto} disabled={!hasOpinionSlots(slide)}
+                    onClick={()=>mutate(d=>cmd.setOpinionAutoLayout(d,slide.id,!slide.opinionLayout!.auto))}>
+                    자동 배치 · {slide.opinionLayout.auto?"켜짐":"꺼짐"}
+                  </button>
+                  <p className="layer-control-note">{slide.opinionLayout.auto?"사진·문구 변경 시 레이어 크기와 간격을 자동 조정합니다. 직접 이동하면 자동 배치가 꺼집니다.":"자동 배치를 켜면 프리셋의 위치와 간격을 다시 맞춥니다."}</p>
+                </Section>}
                 {slide.layout === "freeform" ? <Section title="자유 배치">
                   <p className="layer-control-note">레이어를 선택해 개별 서체, 색상, 배치를 편집하세요. 텍스트는 더블클릭하면 바로 수정할 수 있습니다.</p>
                   <button className="button secondary full" onClick={addFreeText}><Type size={16}/> 텍스트 추가</button>
@@ -2113,7 +2140,12 @@ export default function App() {
                           }}/>
                         </label>
                         {selectedLayer.mask && <div className="layer-tools"><button className="button secondary" onClick={()=>layerChange(selectedLayer.id,{mask:null})}>사진 마스크 해제</button></div>}
-                        {selectedLayer.frame && !selectedLayer.mask && <>
+                        {selectedLayer.opinionRole==="photo"&&<label className="shape-direction-label">사진 맞춤
+                          <select aria-label="사진 맞춤" value={selectedLayer.crop?.fit??"cover"} onChange={e=>layerChange(selectedLayer.id,{crop:{...(selectedLayer.crop??legacyCrop),fit:e.target.value as "cover"|"contain",zoom:1}})}>
+                            <option value="cover">채우기 · 크롭</option><option value="contain">원본 전체 표시</option>
+                          </select>
+                        </label>}
+                        {selectedLayer.frame && !selectedLayer.mask && selectedLayer.opinionRole!=="photo" && <>
                           <button className="button secondary full" aria-pressed={!!selectedLayer.frame.cutout} onClick={()=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,cutout:!selectedLayer.frame!.cutout},crop:{...(selectedLayer.crop??legacyCrop),fit:selectedLayer.frame!.cutout?"cover":"contain"}})}>투명 사진 배경 · {selectedLayer.frame.cutout?"켜짐":"꺼짐"}</button>
                           {selectedLayer.frame.cutout ? <p className="layer-control-note">투명 PNG/WebP의 실제 외곽선을 사용합니다. 일반 JPG의 배경을 자동 제거하지는 않습니다.</p> :
                             <Range label="프레임 곡률" value={selectedLayer.frame.radius} min={0} max={520} onChange={radius=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,radius}})} begin={begin} end={end}/>}
@@ -2136,7 +2168,7 @@ export default function App() {
                               crop: {
                                 ...(selectedLayer.crop ?? legacyCrop),
                                 x,
-                                fit: selectedLayer.frame?.cutout ? "contain" : "cover",
+                                fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover",
                               },
                             })
                           }
@@ -2154,7 +2186,7 @@ export default function App() {
                               crop: {
                                 ...(selectedLayer.crop ?? legacyCrop),
                                 y,
-                                fit: selectedLayer.frame?.cutout ? "contain" : "cover",
+                                fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover",
                               },
                             })
                           }
@@ -2173,7 +2205,7 @@ export default function App() {
                               crop: {
                                 ...(selectedLayer.crop ?? legacyCrop),
                                 zoom,
-                                fit: selectedLayer.frame?.cutout ? "contain" : "cover",
+                                fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover",
                               },
                             })
                           }
@@ -2184,7 +2216,7 @@ export default function App() {
                           className="button secondary full"
                           onClick={() =>
                             layerChange(selectedLayer.id, {
-                              crop: { x: 50, y: 50, zoom: 1, fit: selectedLayer.frame?.cutout ? "contain" : "cover" },
+                              crop: { x: 50, y: 50, zoom: 1, fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover" },
                             })
                           }
                         >

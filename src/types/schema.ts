@@ -22,10 +22,16 @@ export type Photo = {
   flipX?: boolean;
   flipY?: boolean;
 };
+export const opinionVariants = ["stack","left-inset","text-first","right-bleed","staggered","sentence-break","full-bleed"] as const;
+export type OpinionVariant = typeof opinionVariants[number];
+export type OpinionRole = "photo" | "body" | "lead" | "tail" | "scrim";
+export type OpinionLayout = { variant: OpinionVariant; photoAspect:number; auto:boolean; sampleCrop?:boolean };
 export type LayerGeometry = {
   id: string;
   /** User-facing name for authored design layers. */
   name?: string;
+  /** Stable slot role for the optional opinion layout, independent of layer IDs. */
+  opinionRole?: OpinionRole;
   x: number;
   y: number;
   width: number;
@@ -74,6 +80,8 @@ export type VectorArtwork = {
   /** 0–1 intensity. The effect follows the vector contour. */
   textureStrength?: number;
   gradient?: "vertical" | "diagonal" | "radial";
+  /** Optional opacity stops for a transparent, editable gradient. */
+  gradientOpacity?: { from:number; to:number; mid?:number; at?:number };
   shadow?: number;
 };
 export type SourceRegion = { x:number; y:number; width:number; height:number };
@@ -135,6 +143,8 @@ export type TextLayer = LayerGeometry & {
   textStyle: TextStyle;
   marks?: TextMark[];
   autoFit?: boolean;
+  /** Keep opinion text legible; overflowing long copy remains flagged. */
+  minAutoFontSize?: number;
   assetId?: never;
   crop?: never;
 };
@@ -185,6 +195,7 @@ export interface Slide {
   fieldStyles?: Partial<Record<Field, Partial<TextStyle>>>;
   photo: Photo;
   floating: FloatingElement[];
+  opinionLayout?: OpinionLayout;
 }
 export interface Media {
   id: string;

@@ -1,7 +1,7 @@
 import type { TemplateRef } from "../types/schema";
 import type { TemplateInfo } from "./penpotTemplates";
 import type { PresetId } from "./carouselPresets";
-import { builtInPresets } from "./carouselPresets";
+import { allBuiltInPresets } from "./carouselPresets";
 import gallery from "../data/templateGallery.json";
 import originalTemplates from "../data/builtinTemplates.json";
 
@@ -9,12 +9,12 @@ export type PageRole="cover"|"body"|"photo"|"quote"|"end";
 export type PageDesign={index:number;role:PageRole;name:string;detail:string};
 export type GalleryTheme={
   ref:TemplateRef;name:string;description:string;pages:PageDesign[];
-  coverIndex?:number;info?:TemplateInfo;category?:"design-tick";
+  coverIndex?:number;info?:TemplateInfo;category?:"design-tick"|"opinion";
 };
 export type ApplyMode="new"|"insert"|"replace";
 export const roleNames:Record<PageRole,string>={cover:"표지",body:"본문",photo:"사진형",quote:"강조·인용",end:"마무리"};
 export const themeKey=(ref:TemplateRef)=>ref.source+":"+ref.id;
-type GalleryEntry={id:string;source:TemplateRef["source"];name:string;description:string;coverIndex:number;pages:PageDesign[];category?:"design-tick"};
+type GalleryEntry={id:string;source:TemplateRef["source"];name:string;description:string;coverIndex?:number;pages:PageDesign[];category?:"design-tick"|"opinion"};
 const entries=gallery as GalleryEntry[];
 export const galleryThemes=(templates:TemplateInfo[]):GalleryTheme[]=>{
   const infoMap=new Map(templates.map(info=>[info.id,info]));
@@ -28,7 +28,7 @@ export const galleryThemes=(templates:TemplateInfo[]):GalleryTheme[]=>{
 export const defaultThemeRef=(draft?:{template?:TemplateRef;name:string}):TemplateRef|undefined=>{
   if(draft?.template)return draft.template;
   // Existing saved drafts stay unchanged. Recognize the old names for easy continuation.
-  const native=builtInPresets.find(p=>p.name===draft?.name);
+  const native=allBuiltInPresets.find(p=>p.name===draft?.name);
   if(native)return {source:"built-in",id:native.id satisfies PresetId};
   const penpot=originalTemplates.find(p=>p.name===draft?.name);
   return penpot?{source:"penpot",id:penpot.id}:undefined;

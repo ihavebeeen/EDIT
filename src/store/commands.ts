@@ -30,6 +30,7 @@ import {
 } from "../types/schema";
 import { fitShape, shapeDefaults } from "../lib/shapeGeometry";
 import { formatRange, rebaseMarks } from "../lib/richText";
+import { reflowOpinionSlide, opinionPhoto, pauseOpinionLayout, replaceOpinionPhoto, hasOpinionSlots } from "../lib/opinionLayout";
 const rounded = (n: number) => Math.round(n);
 const change = (d: Draft, id: string, fn: (s: Slide) => Slide): Draft => ({
   ...d,
@@ -101,7 +102,7 @@ export const updateSlideContent = (
   return { ...s, content: { ...s.content, ...patch }, fieldMarks };
 });
 export const applyLayoutPreset = (d: Draft, id: string, layout: Layout) =>
-  change(d, id, (s) => ({ ...s, layout }));
+  change(d, id, (s) => ({ ...(layout!=="freeform"?pauseOpinionLayout(s):s), layout }));
 export const updateSlideStyle = (
   d: Draft,
   id: string,
@@ -165,8 +166,11 @@ export const updateFloatingElement = (
   patch: LayerPatch,
 ) => {
   const { crop, flipX, flipY, frame, mask, sourceRegion, ...geometryPatch } = patch;
-  return change(d, id, (s) => ({
-    ...s,
+  return change(d, id, (s) => {
+    const target=s.floating.find(l=>l.id===layerId);
+    const manual=target&&!target.locked&&!target.hidden&&(["x","y","width","height","rotation"] as const).some(k=>geometryPatch[k]!==undefined&&rounded(geometryPatch[k]!)!==target[k]);
+    return {
+    ...(manual?pauseOpinionLayout(s,target):s),
     floating: s.floating.map((l) => {
       if (l.id !== layerId || l.locked || l.hidden) return l;
       const next = { ...geometryPatch };
@@ -191,10 +195,19 @@ export const updateFloatingElement = (
       }
       return updated;
     }),
-  }));
+  };});
 };
 export const setLayerFlags = (d: Draft, id: string, layerId: string, patch: Pick<LayerPatch, "locked" | "hidden" | "lockAspect">) =>
-  change(d, id, (s) => ({ ...s, floating: s.floating.map(l => l.id === layerId ? { ...l, ...patch } : l) }));
+  change(d, id, (s) => {
+    const target=s.floating.find(l=>l.id===layerId);
+    const paused=target&&(patch.locked!==undefined||patch.hidden!==undefined||patch.lockAspect!==undefined)?pauseOpinionLayout(s,target):s;
+    return {...paused,floating:s.floating.map(l=>l.id===layerId?{...l,...patch}:l)};
+  });
+export const setOpinionAutoLayout=(d:Draft,id:string,auto:boolean):Draft=>
+  change(d,id,s=>{
+    if(!s.opinionLayout||!hasOpinionSlots(s))return s;
+    return reflowOpinionSlide({...s,opinionLayout:{...s.opinionLayout,auto}},d.height);
+  });
 export const addTextLayer = (d: Draft, id: string, layerId = uid()): Draft => {
   const slide = d.slides.find(s => s.id === id);
   if (!slide) return d;
@@ -209,8 +222,12 @@ export const addPhotoFrame = (d:Draft,id:string,layerId=uid()):Draft =>
     frame:{background:"#D9D5CD",borderColor:"#FFFFFF",borderWidth:12,radius:0},
   });
 export const updateTextLayer = (d: Draft, id: string, layerId: string, text?: string, patch?: Partial<TextStyle>): Draft =>
-  change(d, id, s => ({ ...s, floating: s.floating.map(l => l.kind === "text" && l.id === layerId && !l.locked && !l.hidden
-    ? { ...l, text: text ?? l.text, marks: text === undefined ? l.marks : rebaseMarks(l.text, text, l.marks), textStyle: { ...l.textStyle, ...patch } } : l) }));
+  change(d, id, s => {
+    const target=s.floating.find(l=>l.id===layerId);
+    const next={...s,floating:s.floating.map(l=>l.kind==="text"&&l.id===layerId&&!l.locked&&!l.hidden
+      ? {...l,text:text??l.text,marks:text===undefined?l.marks:rebaseMarks(l.text,text,l.marks),textStyle:{...l.textStyle,...patch}}:l)};
+    return target?.opinionRole?reflowOpinionSlide(next,d.height):next;
+  });
 export const formatFieldText = (d: Draft, id: string, field: Field, start: number, end: number, patch: TextMarkPatch) =>
   change(d, id, s => ({ ...s, fieldMarks: { ...s.fieldMarks, [field]: formatRange(s.content[field], s.fieldMarks?.[field], start, end, patch) } }));
 export const formatTextLayer = (d: Draft, id: string, layerId: string, start: number, end: number, patch: TextMarkPatch) =>
@@ -221,7 +238,7 @@ export const setTextAutoFit = (d: Draft, id: string, layerId: string, autoFit: b
 export const updateFieldStyle = (d: Draft, id: string, field: Field, patch: Partial<TextStyle> | null): Draft =>
   change(d, id, s => ({ ...s, fieldStyles: { ...s.fieldStyles, [field]: patch === null ? undefined : { ...s.fieldStyles?.[field], ...patch } } }));
 export const pasteLayer = (d: Draft, id: string, layer: FloatingElement, newId: string, media?: Media): Draft =>
-  addFloatingElement(media ? addMedia(d, [media]) : d, id, { ...structuredClone(layer), id: newId, x: layer.x + 24, y: layer.y + 24, locked: false, hidden: false });
+  addFloatingElement(media ? addMedia(d, [media]) : d, id, { ...structuredClone(layer), id: newId, opinionRole:undefined, x: layer.x + 24, y: layer.y + 24, locked: false, hidden: false });
 export const duplicateLayer = (d: Draft, id: string, layerId: string, newId = uid()): Draft => {
   const layer = d.slides.find(s => s.id === id)?.floating.find(l => l.id === layerId);
   return layer ? pasteLayer(d, id, layer, newId) : d;
@@ -239,10 +256,10 @@ export const alignLayer = (d: Draft, id: string, layerId: string, target: AlignT
   return updateFloatingElement(d, id, layerId, patch);
 };
 export const removeFloatingElement = (d: Draft, id: string, layerId: string) =>
-  change(d, id, (s) => ({
-    ...s,
-    floating: s.floating.filter((l) => l.id !== layerId || l.locked),
-  }));
+  change(d,id,s=>{
+    const target=s.floating.find(l=>l.id===layerId&&!l.locked);
+    return {...(target?pauseOpinionLayout(s,target):s),floating:s.floating.filter(l=>l.id!==layerId||l.locked)};
+  });
 export const reorderFloatingElement = (
   d: Draft,
   id: string,
@@ -270,7 +287,7 @@ export const updatePhoto = (d: Draft, id: string, p: Partial<Photo>) =>
 export const setRatio = (d: Draft, height: Draft["height"]): Draft => {
   if(d.height===height)return d;
   const k=height/d.height;
-  return {...d,height,slides:d.slides.map(s=>s.layout!=="freeform"?s:{
+  return {...d,height,slides:d.slides.map(s=>s.opinionLayout?.auto&&hasOpinionSlots(s)?reflowOpinionSlide(s,height):s.layout!=="freeform"?s:{
     ...s,floating:s.floating.map(l=>({...l,y:rounded(l.y*k),height:Math.max(20,rounded(l.height*k))}))
   })};
 };
@@ -304,7 +321,7 @@ export const autoMatch = (d: Draft): Draft => {
     ...d,
     slides: d.slides.map((s, i) =>
       images[i]
-        ? {
+        ? (s.opinionLayout&&opinionPhoto(s)?replaceOpinionPhoto(s,opinionPhoto(s)!.id,images[i],d.height)??s:{
             ...s,
             layout: ["cover", "text-only", "list", "quote", "outro"].includes(
               s.layout,
@@ -312,7 +329,7 @@ export const autoMatch = (d: Draft): Draft => {
               ? "split-top"
               : s.layout,
             photo: { assetId: images[i].id, x: 50, y: 50, zoom: 1 },
-          }
+          })
         : s,
     ),
   };
@@ -436,7 +453,7 @@ export function placeAsset(
 
 // Preserve the template photo frame and replace only its local image reference.
 export const replaceImageLayer = (d: Draft, slideId: string, layerId: string, media: Media): Draft =>
-  change(addMedia(d,[media]),slideId,s=>({...s,floating:s.floating.map(l=>
+  change(addMedia(d,[media]),slideId,s=>replaceOpinionPhoto(s,layerId,media,d.height)??({...s,floating:s.floating.map(l=>
     l.id===layerId&&isImageLayer(l)&&!l.locked&&!l.hidden
       ? {...l,assetId:media.id,crop:{...defaultCrop,fit:l.frame?.cutout?"contain":"cover"},sourceRegion:undefined} : l
   )}));

@@ -31,7 +31,10 @@ export const standaloneNames=[
 ] as const;
 export type StandaloneName=typeof standaloneNames[number];
 export const presetStandaloneId=(name:StandaloneName)=>"preset-standalone-v5-"+name;
+export const opinionPhotoId=(name:"market"|"records"|"station")=>"preset-opinion-v1-"+name;
 export function presetPhotoPath(assetId: string): string | undefined {
+  const opinion=/^preset-opinion-v1-(market|records|station)$/.exec(assetId);
+  if(opinion)return "presets/opinion-v1/"+opinion[1]+".jpg";
   const cutout=cutoutNames.find(name=>assetId===presetCutoutId(name));
   if(cutout)return "presets/"+(legacyCutouts.some(k=>k===cutout)?"v4/":"v5/")+cutout+".png";
   const standalone=standaloneNames.find(name=>assetId===presetStandaloneId(name));

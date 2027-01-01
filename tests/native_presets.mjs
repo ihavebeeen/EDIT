@@ -157,13 +157,14 @@ console.log(`OK: ${builtInPresets.length} presets, ${total} slides, ${texts} edi
 
 // The gallery is a build-time catalog of reusable page designs, not full canvases.
 const gallery=JSON.parse(fs.readFileSync(path.join(root,"src/data/templateGallery.json"),"utf8"));
-assert.equal(gallery.length,19);
-assert.equal(gallery.reduce((count,t)=>count+t.pages.length,0),135);
-assert.equal(new Set(gallery.map(t=>t.source+":"+t.id)).size,19);
-assert.equal(new Set(gallery.map(t=>t.coverIndex)).size,19);
+assert.equal(gallery.length,20);
+assert.equal(gallery.reduce((count,t)=>count+t.pages.length,0),142);
+assert.equal(new Set(gallery.map(t=>t.source+":"+t.id)).size,20);
+assert.equal(new Set(gallery.filter(t=>t.coverIndex!==undefined).map(t=>t.coverIndex)).size,19);
 for(const theme of gallery){
   assert.deepEqual(theme.pages.map(p=>p.index),Array.from({length:theme.pages.length},(_,i)=>i));
   if(theme.source==="penpot")assert(fs.statSync(path.join(root,"public/template-previews",theme.source+"-"+theme.id+".webp")).size>0);
+  else if(theme.category==="opinion"){assert.equal(theme.pages.length,7);assert.equal(theme.id,"opinion");assert.equal(theme.coverIndex,undefined);}
   else {assert.equal(theme.pages.length,PRESET_PAGE_COUNT);assert.equal(theme.category,"design-tick");}
 }
 assert(fs.statSync(path.join(root,"public/template-previews/covers.webp")).size>0);
@@ -187,7 +188,7 @@ assert.notEqual(replaced.slides[2].id,inserted.slides[2].id);
 assert.equal(original.slides.length,6);
 assert.deepEqual(migrateDraft(JSON.parse(JSON.stringify(inserted))).template,reference);
 assert.deepEqual(cmd.createTemplateDraft(subset,reference,"선택한 디자인").template,reference);
-console.log("Gallery: 19 themes, 135 page designs; immutable insert, replace, ratio conversion and saved template reference verified.");
+console.log("Gallery: 20 themes, 142 page designs; immutable insert, replace, ratio conversion and saved template reference verified.");
 
 // Composition QA: the generated image is deliberate full-bleed artwork.
 // Headlines and labels remain independent, non-overlapping live text boxes.
@@ -235,3 +236,5 @@ assert(photoFrameStyle(cutoutLayers.find(l=>l.name.includes("인물"))).filter.i
 const sampleReview=compositionSlide({...original.slides[0],photo:{...original.slides[0].photo,assetId:"test-private-photo"}});
 assert.equal(sampleReview.photo.assetId,"");
 console.log("Design gates: 36 native pages, layered SVG/photographic designs, safe text bounds, no text collisions, non-destructive geometric review.");
+
+await import("./opinion_presets.mjs");

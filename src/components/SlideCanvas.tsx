@@ -103,15 +103,15 @@ function useTextPaint(text: string, marks: TextMark[] | undefined, editable: boo
   }, [text, marks, editable]);
   return { ref, composing };
 }
-function fitText(el: HTMLElement, cap: number, enabled: boolean) {
+function fitText(el: HTMLElement, cap: number, enabled: boolean, minimum=1) {
   cap = Math.max(1, Math.round(cap));
   const set = (size: number) => { el.style.fontSize = size + "px"; };
   const fits = () => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth;
   set(cap);
   let size = cap;
   if (enabled && !fits()) {
-    let lo = 1, hi = cap - 1;
-    size = 1;
+    let lo = Math.min(cap,Math.max(1,Math.round(minimum))), hi = cap - 1;
+    size = lo;
     while (lo <= hi) {
       const mid = Math.floor((lo + hi) / 2);
       set(mid);
@@ -268,7 +268,7 @@ function FreeText({ layer, interactive, selected, handlers }: {
     let cancelled = false;
     const measure = () => {
       if (!ref.current || cancelled) return;
-      const {size, overflow} = fitText(ref.current, layer.textStyle.fontSize, !!layer.autoFit);
+      const {size, overflow} = fitText(ref.current, layer.textStyle.fontSize, !!layer.autoFit,layer.minAutoFontSize);
       if (interactive && selected) report.current?.(layer.id, size, overflow);
     };
     measure();
@@ -281,7 +281,7 @@ function FreeText({ layer, interactive, selected, handlers }: {
       measure();
     }).catch(console.warn);
     return () => { cancelled = true; };
-  }, [layer.text, layer.marks, layer.width, layer.height, layer.textStyle, layer.autoFit, editable, selected, interactive, layer.id]);
+  }, [layer.text, layer.marks, layer.width, layer.height, layer.textStyle, layer.autoFit, layer.minAutoFontSize, editable, selected, interactive, layer.id]);
   useEffect(() => { if (editable) ref.current?.focus(); }, [editable]);
   useEffect(() => { if (!selected || layer.locked) setEditing(false); }, [selected, layer.locked]);
   const remember = () => {
@@ -334,7 +334,7 @@ const MemoFreeText = memo(FreeText, (a, b) => {
   const x = a.layer, y = b.layer;
   return a.interactive === b.interactive && a.selected === b.selected && a.handlers === b.handlers &&
     x.id === y.id && x.text === y.text && x.marks === y.marks && x.textStyle === y.textStyle &&
-    x.width === y.width && x.height === y.height && x.autoFit === y.autoFit &&
+    x.width === y.width && x.height === y.height && x.autoFit === y.autoFit && x.minAutoFontSize === y.minAutoFontSize &&
     x.opacity === y.opacity && x.locked === y.locked;
 });
 function SlideCanvas({

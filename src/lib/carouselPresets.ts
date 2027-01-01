@@ -6,6 +6,7 @@ import {
 import { shapeDefaults } from "./shapeGeometry";
 import { PRESET_PAGE_COUNT } from "./presetPhotography";
 import { addPresetArtwork } from "./presetArtwork";
+import { makeOpinionPages } from "./opinionLayout";
 
 // Art direction and photographs are part of the page. Text remains live,
 // including separately editable emphasis, notes, labels and sign-offs.
@@ -17,7 +18,10 @@ export const builtInPresets = [
   { id: "orange-editorial", name: "오렌지 에디토리얼", description: "오렌지 · 크림 · 레트로 패션 포스터", seamless: false },
   { id: "holiday-luxe", name: "홀리데이 럭스", description: "버건디 · 골드 · 홀리데이 포토 저널", seamless: false },
 ] as const;
-export type PresetId = (typeof builtInPresets)[number]["id"];
+type DesignTickId = (typeof builtInPresets)[number]["id"];
+export const opinionPreset={id:"opinion",name:"사견형",description:"사진과 사견 · 7가지 자동 배치",seamless:false} as const;
+export const allBuiltInPresets=[...builtInPresets,opinionPreset] as const;
+export type PresetId=(typeof allBuiltInPresets)[number]["id"];
 const W=1080,H=1350;
 type Box=[x:number,y:number,w:number,h:number];
 const geom=([x,y,width,height]:Box)=>({id:uid(),x,y,width,height,rotation:0,opacity:1});
@@ -47,13 +51,13 @@ function tag(s:Slide,box:Box,value:string,fill:string,ink:string,size=32) {
   const [x,y,w,h]=box;
   text(s,[x+12,y+8,w-24,h-16],value,size,ink,{...SERIF,align:"center",verticalAlign:"center"});
 }
-function page(id:PresetId,i:number,bg:string,ink:string,accent:string):Slide{
+function page(id:DesignTickId,i:number,bg:string,ink:string,accent:string):Slide{
   const s=blankSlide("freeform");
   s.style={...s.style,background:bg,color:ink,accent};
   addPresetArtwork(s,id,i);
   return s;
 }
-function pages(id:PresetId,paint:(s:Slide,i:number)=>void,bg:string,ink:string,accent:string) {
+function pages(id:DesignTickId,paint:(s:Slide,i:number)=>void,bg:string,ink:string,accent:string) {
   return Array.from({length:PRESET_PAGE_COUNT},(_,i)=>{
     const s=page(id,i,bg,ink,accent);paint(s,i);return s;
   });
@@ -213,11 +217,12 @@ function holidayLuxe(){
     }
   },"#741F2B",cream,"#B8985D");
 }
-const factories:Record<PresetId,()=>Slide[]>={
+const factories:Record<DesignTickId,()=>Slide[]>={
   "blue-journal":blueJournal,"sage-story":sageStory,"bold-brand":boldBrand,
   "night-scrapbook":nightScrap,"orange-editorial":orangeEditorial,"holiday-luxe":holidayLuxe,
 };
 export function makePresetDraft(id:PresetId,height:Draft["height"]=1350):Draft{
+  if(id==="opinion")return {...newDraft(opinionPreset.name),height,slides:makeOpinionPages(height)};
   const info=builtInPresets.find(p=>p.id===id);
   if(!info)throw Error("알 수 없는 프리셋입니다.");
   const draft=newDraft(info.name),scale=height/H;

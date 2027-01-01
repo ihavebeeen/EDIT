@@ -178,3 +178,36 @@ title/clock collision and cropped travel stickers or reader caption, Orange
 Editorial typographic scale, shoe silhouette and sunburst artwork, and
 Holiday Luxe repeated skincare frames and product backing. The original
 leg/shoe cutout remains resolvable for drafts created before this pass.
+
+---
+
+# 사견형 (opinion) — seven live photo-and-copy layouts
+
+A separate gallery category opens a seven-page family: photo above body,
+left inset / body right, text above bottom bleed, text left / right bleed,
+staggered, sentence–photo–sentence, and full-bleed photo with readable text.
+All are native editable image/text layers; the overlay has a transparent
+editable SVG gradient. No added photo border, backing rectangle or shadow.
+The three original generated example photographs are versioned bundled
+preview media (not imported personal assets).
+
+Default body: Pretendard 38 canvas px, 55px line pitch. Automatic layout is
+stored per slide, with stable slot roles independent of remapped layer IDs.
+Replacement reads the actual image dimensions. Inset frames adapt to the
+source ratio; deliberate bleed variants crop without stretching. Photo
+fit and focal position remain adjustable. Body geometry grows or contracts
+with the unchanged copy and the canvas performs real-font fitting (floor
+30px unless a smaller size was explicitly selected); arbitrarily long copy
+may exceed the available region and triggers the existing overflow feedback.
+For the split-text layout, both passages remain independently editable.
+
+Replacing a photo by the frame, media drawer, or a single drop onto the
+photo uses the same command; auto-match and AI set_photo also respect the
+slot. Manually moving, resizing, locking or hiding an authored slot pauses
+automatic layout, preventing a subsequent edit from undoing intentional
+placement. The slide inspector can re-enable and reflow it. Existing drafts,
+Design-tick and Penpot designs keep their original behavior.
+
+Regression tests cover 7 variants, two canvas heights, 5 image aspect ratios
+and 3 unmodified copy lengths (210 edits), safe geometry, collision rules,
+persistence, fresh IDs, manual override and page insertion.

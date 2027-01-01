@@ -1,3 +1,4 @@
+import { opinionPhoto } from "./opinionLayout";
 import * as cmd from "../store/commands";
 import { blankSlide, layouts, shapeKinds, fontFamilies, uid, isImageLayer, type AssetCatalog, type Draft, type Slide, type Field, type FloatingElement, type Layout, type ShapeKind, type TextMarkPatch, type TextStyle, type SlideStyle, type ShapeProps, type LayerPatch, type Photo, type AlignTarget } from "../types/schema";
 
@@ -129,9 +130,18 @@ export function buildPlan(raw: unknown, base: Draft, catalog: AssetCatalog, revi
       }else if(op==="set_photo"){
         allow("slide","assetId","crop");const t=s();const media=c.assetId===null?null:m(c.assetId);
         if(media&&!d.media.some(x=>x.id===media.id))d=cmd.addMedia(d,[{id:media.id,name:media.name,type:media.type,width:media.width,height:media.height,source:"asset"}]);
-        if(media&&!["split-top","split-bottom","split-left","split-right","full-bg"].includes(t.layout))d=cmd.applyLayoutPreset(d,t.id,"split-top");
         const p=c.crop===undefined?{}:patch<Partial<Photo>>(c.crop,{x:n(0,100),y:n(0,100),zoom:n(1,5),flipX:bool,flipY:bool},"crop");
-        d=cmd.updatePhoto(d,t.id,{assetId:media?.id??null,...p});
+        const opinion=opinionPhoto(t);
+        if(t.opinionLayout&&opinion){
+          if(!media)bad("사견형 사진은 사진 레이어를 편집하거나 다른 사진으로 교체하세요.");
+          if(opinion.locked||opinion.hidden)bad("사견형 사진의 잠금 또는 숨김을 해제하세요.");
+          d=cmd.replaceImageLayer(d,t.id,opinion.id,media!);
+          const next=opinionPhoto(slideOf(d,t.id))!;
+          if(c.crop!==undefined){const {flipX,flipY,...crop}=p;d=cmd.updateFloatingElement(d,t.id,next.id,{crop:{...next.crop!,...crop},flipX,flipY});}
+        }else{
+          if(media&&!["split-top","split-bottom","split-left","split-right","full-bg"].includes(t.layout))d=cmd.applyLayoutPreset(d,t.id,"split-top");
+          d=cmd.updatePhoto(d,t.id,{assetId:media?.id??null,...p});
+        }
       }else if(op==="set_flags"){allow("slide","layer","flags");const t=s(),l=layerOf(t,c.layer);d=cmd.setLayerFlags(d,t.id,l.id,patch(c.flags,flagsRules,"flags"));
       }else if(op==="set_layer"){allow("slide","layer","geometry");const t=s();d=applyGeometry(d,t,editableLayer(t,c.layer),c.geometry);
       }else if(op==="set_text"){allow("slide","layer","text","style","autoFit");const t=s(),l=editableLayer(t,c.layer);if(l.kind!=="text")bad("텍스트 레이어가 아닙니다.");d=cmd.updateTextLayer(d,t.id,l.id,c.text===undefined?undefined:str(c.text,"text"),c.style===undefined?undefined:patch(c.style,textRules,"style"));if(c.autoFit!==undefined)d=cmd.setTextAutoFit(d,t.id,l.id,bool(c.autoFit,"autoFit"));

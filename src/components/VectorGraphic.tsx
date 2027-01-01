@@ -16,6 +16,10 @@ function VectorGraphic({width,height,props:p,opacity}:{width:number;height:numbe
   const paint=v.paint==="stroke"?"none":pat?"url(#"+id+"p)":v.gradient?"url(#"+id+"g)":p.fill;
   const strength=Math.max(0,Math.min(1,v.textureStrength??.32));
   const shadow=Math.max(0,Math.min(48,v.shadow??0))*1000/Math.max(1,Math.min(width,height));
+  const alpha=v.gradientOpacity;
+  const stops=<><stop stopColor={p.fill} stopOpacity={alpha?.from??1}/>
+    {alpha?.mid!==undefined&&<stop offset={alpha.at??.5} stopColor={p.textColor} stopOpacity={alpha.mid}/>}
+    <stop offset="1" stopColor={p.textColor} stopOpacity={alpha?.to??1}/></>;
   return <svg className="shape-graphic vector-graphic" xmlns="http://www.w3.org/2000/svg" width={width} height={height}
     viewBox="0 0 1000 1000" preserveAspectRatio="none" role="img" aria-label="SVG 디자인 요소"
     style={{opacity,display:"block",width:"100%",height:"100%",overflow:"visible"}}>
@@ -33,8 +37,8 @@ function VectorGraphic({width,height,props:p,opacity}:{width:number;height:numbe
             {pat!=="ruled"&&<path d={`M${sx/2} 0V${sy}`} stroke={color} strokeWidth={px} opacity=".76"/>}
           </>}
       </pattern>}
-      {v.gradient==="radial"?<radialGradient id={id+"g"} cx="35%" cy="25%" r="82%"><stop stopColor={p.fill}/><stop offset="1" stopColor={p.textColor}/></radialGradient>:
-        v.gradient&&<linearGradient id={id+"g"} x1="0" y1="0" x2={v.gradient==="vertical"?"0":"1"} y2="1"><stop stopColor={p.fill}/><stop offset="1" stopColor={p.textColor}/></linearGradient>}
+      {v.gradient==="radial"?<radialGradient id={id+"g"} cx="35%" cy="25%" r="82%">{stops}</radialGradient>:
+        v.gradient&&<linearGradient id={id+"g"} x1="0" y1="0" x2={v.gradient==="vertical"?"0":"1"} y2="1">{stops}</linearGradient>}
       {texture&&strength>0&&<filter id={id+"t"} x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
         <feTurbulence type="fractalNoise" baseFrequency={texture==="fabric"?".27 .14":texture==="print"?".48":".16 .22"} numOctaves={texture==="paper"?3:2} seed={17} stitchTiles="stitch"/>
         <feColorMatrix type="saturate" values="0"/>
