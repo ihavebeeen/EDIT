@@ -3,6 +3,7 @@ import {
   defaultStyle,
   uid,
   type Draft,
+  type TemplateRef,
   type Slide,
   type Layout,
   type Field,
@@ -47,6 +48,19 @@ export const addSlide = (
     slides: [...d.slides.slice(0, i), slide, ...d.slides.slice(i)],
   };
 };
+/** Add chosen template pages as a single undo step, keeping current edited pages. */
+export const applyTemplatePages = (d:Draft, source:Draft, ref:TemplateRef, afterId:string|undefined, replace=false):Draft => {
+  const resized=setRatio(source,d.height);
+  if(!resized.slides.length)return d;
+  const newSlides=resized.slides.map(s=>({...structuredClone(s),id:uid(),floating:s.floating.map(l=>({...structuredClone(l),id:uid()}))}));
+  const i=d.slides.findIndex(s=>s.id===afterId);
+  const pos=i<0?d.slides.length:replace?i:i+1;
+  return {...addMedia(d,resized.media),template:ref,slides:[
+    ...d.slides.slice(0,pos),...newSlides,...d.slides.slice(pos+(replace&&i>=0?1:0))
+  ]};
+};
+export const createTemplateDraft = (source:Draft,ref:TemplateRef,name:string):Draft =>
+  ({...source,template:ref,name});
 export const duplicateSlide = (d: Draft, id: string): Draft => {
   const s = d.slides.find((s) => s.id === id);
   return s

@@ -172,8 +172,11 @@ export interface Media {
   width: number;
   height: number;
 }
+export type TemplateRef = { source: "built-in" | "penpot"; id: string };
 export interface Draft {
   version: 2;
+  /** Most recently selected design family; optional for old drafts. */
+  template?: TemplateRef;
   id: string;
   name: string;
   updatedAt: number;

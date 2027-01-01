@@ -100,3 +100,36 @@ console.log("Typography: eight named self-hosted family mappings, four type styl
 assert.equal(blankSlide("freeform").content.body,"");
 assert.notEqual(blankSlide().content.body,"");
 console.log(`OK: ${builtInPresets.length} presets, ${total} slides, ${texts} editable text layers, ${shapes} editable shapes, ${frames} replaceable photo frames; editing, copy, geometry, ratio and round-trip verified.`);
+
+// The gallery is a build-time catalog of reusable page designs, not full canvases.
+const gallery=JSON.parse(fs.readFileSync(path.join(root,"src/data/templateGallery.json"),"utf8"));
+assert.equal(gallery.length,19);
+assert.equal(gallery.reduce((count,t)=>count+t.pages.length,0),129);
+assert.equal(new Set(gallery.map(t=>t.source+":"+t.id)).size,19);
+assert.equal(new Set(gallery.map(t=>t.coverIndex)).size,19);
+for(const theme of gallery){
+  assert.deepEqual(theme.pages.map(p=>p.index),Array.from({length:theme.pages.length},(_,i)=>i));
+  assert(fs.statSync(path.join(root,"public/template-previews",theme.source+"-"+theme.id+".webp")).size>0);
+}
+assert(fs.statSync(path.join(root,"public/template-previews/covers.webp")).size>0);
+const original=makePresetDraft(builtInPresets[0].id,1440);
+const template=makePresetDraft(builtInPresets[1].id);
+const reference={source:"built-in",id:builtInPresets[1].id};
+const subset={...template,slides:[template.slides[0],template.slides[2]]};
+const inserted=cmd.applyTemplatePages(original,subset,reference,original.slides[1].id);
+assert.equal(inserted.slides.length,7);
+assert.equal(inserted.height,1440);
+assert.deepEqual(inserted.template,reference);
+assert.equal(inserted.slides[1],original.slides[1]);
+assert.equal(inserted.slides[4],original.slides[2]);
+assert.notEqual(inserted.slides[2].id,subset.slides[0].id);
+assert.equal(inserted.slides[2].floating[0].y,Math.round(subset.slides[0].floating[0].y*1440/1350));
+const replaced=cmd.applyTemplatePages(inserted,{...subset,slides:[subset.slides[0]]},reference,inserted.slides[2].id,true);
+assert.equal(replaced.slides.length,7);
+assert.equal(replaced.slides[1],inserted.slides[1]);
+assert.equal(replaced.slides[3],inserted.slides[3]);
+assert.notEqual(replaced.slides[2].id,inserted.slides[2].id);
+assert.equal(original.slides.length,5);
+assert.deepEqual(migrateDraft(JSON.parse(JSON.stringify(inserted))).template,reference);
+assert.deepEqual(cmd.createTemplateDraft(subset,reference,"선택한 디자인").template,reference);
+console.log("Gallery: 19 themes, 129 page thumbnails; immutable insert, replace, ratio conversion and saved template reference verified.");

@@ -1,6 +1,6 @@
 import { refinePenpotTypography } from "./templateTypography";
 import type { Draft, Media, Slide } from "../types/schema";
-import { newDraft, uid } from "../types/schema";
+import { newDraft, uid, isImageLayer } from "../types/schema";
 import { getBlob, saveBlob } from "./db";
 import { sanitizeSvg } from "./assets";
 import builtinIndex from "../data/builtinTemplates.json";
@@ -66,30 +66,58 @@ async function readBuiltinFile(path:string) {
   if(!response.ok)throw Error("기본 템플릿을 불러오지 못했습니다.");
   return response;
 }
-export async function loadPenpotTemplate(info: TemplateInfo): Promise<Draft> {
-  validateInfo(info);
-  const builtin=builtins.find(i=>i.id===info.id);
-  let deck:PenpotDeck;
-  if(builtin){
-    deck=await (await readBuiltinFile(builtin.file)).json() as PenpotDeck;
-    validateDeck(deck,builtin);
-    await Promise.all(Object.entries(deck.graphics).map(async([id,file])=>{
+// Cache immutable public template JSON, never a working draft or private blobs.
+const publicDecks=new Map<string,Promise<PenpotDeck>>();
+function getPublicDeck(info:TemplateInfo) {
+  let promise=publicDecks.get(info.id);
+  if(!promise){
+    promise=readBuiltinFile(info.file).then(r=>r.json()).then(deck=>{
+      validateDeck(deck,info);return deck as PenpotDeck;
+    }).catch(error=>{publicDecks.delete(info.id);throw error;});
+    publicDecks.set(info.id,promise);
+  }
+  return promise;
+}
+const graphicsInFlight=new Map<string,Promise<void>>();
+function ensureGraphic(id:string,file:string) {
+  let promise=graphicsInFlight.get(id);
+  if(!promise){
+    promise=(async()=>{
       if(await getBlob(id))return;
       const blob=await (await readBuiltinFile("graphics/"+file)).blob();
       if(blob.size>5_000_000)throw Error("템플릿 그래픽 용량 제한");
       await saveBlob(id,await sanitizeSvg(new Blob([blob],{type:"image/svg+xml"})));
-    }));
-  }else{
+    })().finally(()=>graphicsInFlight.delete(id));
+    graphicsInFlight.set(id,promise);
+  }
+  return promise;
+}
+export async function loadPenpotTemplate(info: TemplateInfo, indices?:readonly number[]): Promise<Draft> {
+  validateInfo(info);
+  const builtin=builtins.find(i=>i.id===info.id);
+  let deck:PenpotDeck;
+  if(builtin)deck=await getPublicDeck(builtin);
+  else{
     const blob=await getBlob(deckKey(info.id));
     if(!blob)throw Error("개인 템플릿 팩을 먼저 등록해 주세요.");
     deck=JSON.parse(await blob.text()) as PenpotDeck;
+    validateDeck(deck,info);
   }
-  validateDeck(deck,info);
+  const selected=indices?Array.from(new Set(indices)).sort((a,b)=>a-b):deck.slides.map((_,i)=>i);
+  if(!selected.length||selected.some(i=>!Number.isInteger(i)||i<0||i>=deck.slides.length))throw Error("페이지를 선택해 주세요.");
+  const members=selected.map(i=>deck.slides[i]);
+  const ids=new Set<string>();
+  for(const {slide} of members) {
+    if(slide.photo.assetId)ids.add(slide.photo.assetId);
+    for(const layer of slide.floating)if(isImageLayer(layer)&&layer.assetId)ids.add(layer.assetId);
+  }
+  if(builtin)await Promise.all(Object.entries(deck.graphics).filter(([id])=>ids.has(id)).map(([id,file])=>ensureGraphic(id,file)));
+  // Repeated additions are independent editable copies, not shared IDs.
   const draft=newDraft(deck.name);
-  return { ...draft, slides:deck.slides.map(({slide})=>{
+  return { ...draft, slides:members.map(({slide})=>{
     const refined=builtin?refinePenpotTypography(slide,deck.category):slide;
     return {...refined,id:uid(),floating:refined.floating.map(l=>({...l,id:uid()}))};
-  }),media:deck.media };
+  }),media:deck.media.filter(m=>ids.has(m.id)) };
 }
 export async function importPenpotTemplates(files:File[],progress?:(status:string)=>void):Promise<number> {
   let installed=0;

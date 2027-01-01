@@ -1,114 +1,124 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { LayoutTemplate, ChevronRight, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ArrowLeft, Check, ChevronRight, LayoutTemplate, Plus, Search, Upload } from "lucide-react";
 import { listBuiltinTemplates, listPenpotTemplates, loadPenpotTemplate, type TemplateInfo } from "../lib/penpotTemplates";
+import { galleryThemes, roleNames, themeKey, galleryPreviewCols, type GalleryTheme, type ApplyMode, type PageRole } from "../lib/templateCatalog";
+import type { Slide, TemplateRef } from "../types/schema";
 import { loadUrls } from "../lib/db";
-import { isImageLayer, type Slide } from "../types/schema";
 import SlideCanvas from "./SlideCanvas";
-import { builtInPresets, makePresetDraft, type PresetId } from "../lib/carouselPresets";
-import SlideThumb from "./SlideThumb";
 
-const emptyUrls:Record<string,string> = {};
-function PresetStrip({slides}:{slides:Slide[]}) {
-  const ref=useRef<HTMLDivElement>(null);
-  const [width,setWidth]=useState(100);
-  useEffect(()=>{
-    const el=ref.current;if(!el)return;
-    const measure=()=>setWidth(Math.max(1,el.clientWidth/slides.length));
-    measure();const observer=new ResizeObserver(measure);observer.observe(el);
-    return()=>observer.disconnect();
-  },[slides.length]);
-  const scale=width/1080;
-  return <div ref={ref} className="preset-strip" aria-hidden="true">
-    {slides.map(s=><div key={s.id} className="preset-strip-slide" style={{width,height:1350*scale}}>
-      <div style={{transform:`scale(${scale})`,transformOrigin:"top left"}}>
-        <SlideCanvas slide={s} height={1350} urls={emptyUrls}/>
-      </div>
-    </div>)}
-  </div>;
+const base=import.meta.env.BASE_URL+"template-previews/";
+const rootCols=galleryPreviewCols;
+function Sprite({file,index,count}:{file:string;index:number;count:number}){
+  const rows=Math.ceil(count/rootCols), col=index%rootCols,row=Math.floor(index/rootCols);
+  const style:CSSProperties={backgroundImage:`url("${base}${file}.webp")`,backgroundSize:`${rootCols*100}% ${rows*100}%`,
+    backgroundPosition:`${col/(rootCols-1)*100}% ${rows===1?0:row/(rows-1)*100}%`};
+  return <span className="gallery-art gallery-sprite" style={style} aria-hidden="true"/>;
 }
-
-function TemplatePreview({info}:{info:TemplateInfo}) {
+// No public template ever mounts SlideCanvas in the gallery. Imported user
+// templates have no build-time previews; render only a visible selected page.
+function CustomPage({info,index}:{info:TemplateInfo;index:number}){
   const ref=useRef<HTMLSpanElement>(null);
-  const [preview,setPreview]=useState<{slide:Slide;height:number;urls:Record<string,string>}|null>(null);
+  const [preview,setPreview]=useState<{slide:Slide;urls:Record<string,string>}|null>(null);
+  const [scale,setScale]=useState(0.15);
+  useEffect(()=>{const el=ref.current;if(!el)return;const resize=()=>setScale(el.clientWidth/1080);resize();const ro=new ResizeObserver(resize);ro.observe(el);return()=>ro.disconnect();},[]);
   useEffect(()=>{
     const el=ref.current;if(!el)return;
     let active=true,started=false,urls:Record<string,string>={};
     const load=async()=>{
       if(started)return;started=true;
       try {
-        const d=await loadPenpotTemplate(info), slide=d.slides[0];if(!active||!slide)return;
-        const ids=new Set(slide.floating.filter(isImageLayer).map(l=>l.assetId));
-        if(slide.photo.assetId)ids.add(slide.photo.assetId);
-        urls=await loadUrls({...d,slides:[slide],media:d.media.filter(m=>ids.has(m.id))});
-        if(active)setPreview({slide,height:d.height,urls});
+        const d=await loadPenpotTemplate(info,[index]);
+        urls=await loadUrls(d);
+        if(active)setPreview({slide:d.slides[0],urls});
         else Object.values(urls).filter(Boolean).forEach(URL.revokeObjectURL);
-      }catch{/* Title remains available if the optional preview fails. */}
+      }catch{/* Original file remains editable even if preview could not load. */}
     };
     const observer=typeof IntersectionObserver==="undefined"?null:new IntersectionObserver(entries=>{
       if(entries.some(e=>e.isIntersecting)){observer?.disconnect();void load();}
-    },{rootMargin:"100px"});
+    },{rootMargin:"60px"});
     if(observer)observer.observe(el);else void load();
     return()=>{active=false;observer?.disconnect();Object.values(urls).filter(Boolean).forEach(URL.revokeObjectURL);};
-  },[info]);
-  return <span ref={ref} className="template-preview" aria-hidden="true">{preview?<SlideThumb slide={preview.slide} height={preview.height} urls={preview.urls} selected={false}/>:<LayoutTemplate size={24}/>}</span>;
+  },[info,index]);
+  return <span ref={ref} className="gallery-art gallery-custom" aria-hidden="true">{preview?<span className="gallery-custom-canvas" style={{transform:`scale(${scale})`}}><SlideCanvas slide={preview.slide} height={1350} urls={preview.urls}/></span>:<LayoutTemplate size={26}/>}</span>;
 }
-export default function TemplateLibrary({initialTab,onBuiltIn,onOpen,onImport,revision}:{initialTab:"built-in"|"private";onBuiltIn:(id:PresetId,append:boolean)=>Promise<void>;onOpen:(info:TemplateInfo)=>Promise<void>;onImport:(files:File[])=>Promise<void>;revision:number}) {
-  const [tab,setTab]=useState<"built-in"|"private">(initialTab);
-  const [append,setAppend]=useState(false);
-  const previews=useMemo(()=>builtInPresets.map(p=>({...p,slides:makePresetDraft(p.id).slides})),[]);
+type Props={
+  initialTab:"all"|TemplateRef["source"];initialTheme?:TemplateRef;initialMode:ApplyMode;
+  onApply:(theme:GalleryTheme,indices:number[],mode:ApplyMode)=>Promise<void>;
+  onImport:(files:File[])=>Promise<void>;onBlank:()=>void;revision:number;
+};
+export default function TemplateLibrary({initialTab,initialTheme,initialMode,onApply,onImport,onBlank,revision}:Props){
+  const [tab,setTab]=useState<"all"|TemplateRef["source"]>(initialTab);
+  const [ref,setRef]=useState<TemplateRef|undefined>(initialTheme);
+  const [mode,setMode]=useState<ApplyMode>(initialMode);
+  const [selected,setSelected]=useState<number[]>([]);
+  const [role,setRole]=useState<PageRole|"all">("all");
+  const [search,setSearch]=useState("");
   const [templates,setTemplates]=useState<TemplateInfo[]>(listBuiltinTemplates);
-  const [error,setError]=useState(""),[pending,setPending]=useState<string|null>(null);
+  const [error,setError]=useState(""),[pending,setPending]=useState(false);
+  const container=useRef<HTMLDivElement>(null);
+  const themes=useMemo(()=>galleryThemes(templates),[templates]);
+  const theme=ref?themes.find(t=>themeKey(t.ref)===themeKey(ref)):undefined;
+  const staticCount=themes.filter(t=>t.coverIndex!==undefined).length;
+  const shown=themes.filter(t=>(tab==="all"||t.ref.source===tab)&&
+    (t.name+" "+t.description).toLowerCase().includes(search.trim().toLowerCase()));
   useEffect(()=>{
     let active=true;listPenpotTemplates().then(items=>{if(active)setTemplates(items);}).catch(e=>{if(active)setError(String(e instanceof Error?e.message:e));});
     return()=>{active=false;};
   },[revision]);
-  const groups=[...new Set(templates.map(t=>t.category))];
-  return <div className="template-library">
-    <div className="preset-tabs" aria-label="프리셋 종류">
-      <button type="button" aria-pressed={tab==="built-in"} onClick={()=>setTab("built-in")}>기본 프리셋</button>
-      <button type="button" aria-pressed={tab==="private"} onClick={()=>setTab("private")}>Penpot 디자인</button>
-    </div>
-    {tab==="built-in" ? <>
-      <p className="modal-desc">디자인을 선택하면 5장이 한 번에 열립니다. 모든 텍스트와 도형은 개별 편집할 수 있고, 사진은 프레임을 선택해 바로 넣을 수 있습니다.</p>
-      <fieldset className="preset-apply-mode">
-        <legend>적용 방식</legend>
-        <label><input type="radio" name="preset-mode" checked={!append} onChange={()=>setAppend(false)}/> 새 초안으로 열기</label>
-        <label><input type="radio" name="preset-mode" checked={append} onChange={()=>setAppend(true)}/> 현재 초안에 추가</label>
+  const goTop=()=>container.current?.closest(".modal")?.scrollTo({top:0});
+  const open=(t:GalleryTheme)=>{setRef(t.ref);setSelected([]);setRole("all");goTop();};
+  const back=()=>{setRef(undefined);setSelected([]);setRole("all");goTop();};
+  const toggle=(i:number)=>setSelected(old=>old.includes(i)?old.filter(n=>n!==i):mode==="replace"?[i]:[...old,i].sort((a,b)=>a-b));
+  const apply=async(indices:number[])=>{
+    if(!theme||!indices.length||pending)return;
+    setPending(true);setError("");
+    try{await onApply(theme,indices,mode);}
+    catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setPending(false);}
+  };
+  return <div className="template-gallery" ref={container}>
+    {error&&<p role="alert" className="gallery-error">{error}</p>}
+    {!theme?<>
+      <div className="gallery-heading"><div><h3>템플릿 선택</h3><p>마음에 드는 디자인을 고른 다음 필요한 페이지를 선택하세요.</p></div><span>{themes.length}종</span></div>
+      <div className="preset-tabs" aria-label="템플릿 분류">
+        {([["all","전체"],["built-in","기본"],["penpot","내 디자인"]] as const).map(([key,name])=><button key={key} aria-pressed={tab===key} onClick={()=>setTab(key)}>{name}</button>)}
+      </div>
+      <label className="gallery-search"><Search size={16}/><input aria-label="템플릿 검색" placeholder="디자인 이름으로 검색" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+      <div className="theme-grid">
+        {shown.map(t=><button className="theme-card" key={themeKey(t.ref)} onClick={()=>open(t)}>
+          {t.coverIndex!==undefined?<Sprite file="covers" index={t.coverIndex} count={staticCount}/>:<span className="gallery-art gallery-custom"><LayoutTemplate size={30}/></span>}
+          <span className="theme-card-meta"><strong>{t.name}</strong><small>{t.description}</small><span className="theme-count">{t.pages.length}개 페이지 <ChevronRight size={13}/></span></span>
+        </button>)}
+      </div>
+      {!shown.length&&<p className="empty-note">검색 결과가 없습니다.</p>}
+      <label className="button secondary full template-photo-replace gallery-import"><Upload size={16}/> 다른 템플릿 ZIP 가져오기
+        <input type="file" aria-label="다른 템플릿 ZIP 가져오기" accept=".zip" onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value="";if(files.length)void onImport(files);}}/>
+      </label>
+    </>:<>
+      <button className="gallery-back" onClick={back}><ArrowLeft size={16}/> 모든 템플릿</button>
+      <div className="gallery-heading"><div><h3>{theme.name}</h3><p>{theme.description}</p></div><span>{theme.pages.length}개 페이지 디자인</span></div>
+      <fieldset className="gallery-apply-modes"><legend>적용 위치</legend>
+        {([["new","새 초안"],["insert","현재 페이지 뒤에 추가"],["replace","현재 페이지 교체"]] as const).map(([key,name])=><label key={key}><input type="radio" name="gallery-mode" checked={mode===key} onChange={()=>{setMode(key);if(key==="replace")setSelected(old=>old.slice(0,1));}}/>{name}</label>)}
       </fieldset>
-      <div className="preset-cards">
-        {previews.map(p=><button type="button" className="preset-deck-card" disabled={!!pending} key={p.id} onClick={async()=>{
-          setPending(p.id);try{await onBuiltIn(p.id,append);}finally{setPending(null);}
-        }}>
-          <PresetStrip slides={p.slides}/>
-          <span className="preset-deck-meta">
-            <span><strong>{p.name}</strong><small>{p.description}</small></span>
-            <span className="preset-deck-count">{pending===p.id?"적용 중…":p.seamless?"5장 · 연결형":"5장"} <ChevronRight size={17}/></span>
+      <div className="gallery-filter-row"><div className="gallery-role-filter" aria-label="페이지 유형">
+        {(["all",...new Set(theme.pages.map(p=>p.role))] as const).map(key=><button key={key} aria-pressed={role===key} onClick={()=>setRole(key)}>{key==="all"?"전체":roleNames[key]}</button>)}
+      </div>
+      {mode!=="replace"&&<button className="text-button gallery-select-all" onClick={()=>setSelected(selected.length===theme.pages.length?[]:theme.pages.map(p=>p.index))}>{selected.length===theme.pages.length?"선택 해제":"전체 선택"}</button>}</div>
+      <div className="page-design-grid">
+        {theme.pages.filter(p=>role==="all"||p.role===role).map(p=><button key={p.index} className="page-design-card" aria-pressed={selected.includes(p.index)} disabled={pending}
+          onClick={()=>toggle(p.index)} aria-label={`${p.index+1}페이지 ${p.name}`}>
+          <span className="page-preview-wrap">
+            {theme.coverIndex!==undefined?<Sprite file={theme.ref.source+"-"+theme.ref.id} index={p.index} count={theme.pages.length}/>:theme.info?<CustomPage info={theme.info} index={p.index}/>:<span className="gallery-art gallery-custom"><LayoutTemplate size={25}/></span>}
+            <span className="page-choice">{selected.includes(p.index)?<Check size={14}/>:null}</span>
           </span>
+          <span className="page-design-meta"><strong>{p.name}</strong><small>{p.detail}</small></span>
         </button>)}
       </div>
-    </> : <>
-    <div className="template-private-info">
-      <strong>기본 디자인 {listBuiltinTemplates().length}종 · {listBuiltinTemplates().reduce((n,t)=>n+t.count,0)}장</strong>
-      <p>Penpot 원본의 레이아웃, 글꼴 스타일, 도형, 색상과 이미지 배치 자리를 편집 가능한 템플릿으로 제공합니다. 원본 사진이나 토큰을 등록할 필요가 없습니다.</p>
-    </div>
-    {error&&<p role="alert">{error}</p>}
-    {groups.map(category=><section className="template-group" key={category}>
-      <h3>{category}</h3>
-      <div className="template-grid">
-        {templates.filter(t=>t.category===category).map(t=><button key={t.id} className="template-card" disabled={!!pending} onClick={async()=>{
-          setPending(t.id);try{await onOpen(t);}finally{setPending(null);}
-        }}>
-          <TemplatePreview info={t}/>
-          <span className="template-card-label"><strong>{t.name}</strong><small>{t.count}장 · {pending===t.id?"불러오는 중…":t.images? "사진 자리 "+t.images+"개":"텍스트·그래픽"}</small>{t.source==="builtin"&&<small>기본 내장</small>}</span>
-          <ChevronRight size={16}/>
-        </button>)}
+      <div className="gallery-footer">
+        <div className="gallery-selection-count"><strong>{selected.length}개 선택</strong><button type="button" className="text-button" onClick={onBlank} disabled={pending}><Plus size={13}/> 빈 페이지 추가</button></div>
+        <button className="button secondary" disabled={pending||mode==="replace"} onClick={()=>void apply(theme.pages.map(p=>p.index))}>전체 {theme.pages.length}장 {mode==="new"?"열기":"추가"}</button>
+        <button className="button primary" disabled={!selected.length||pending} onClick={()=>void apply(selected)}>{pending?"적용 중…":selected.length+"장 "+(mode==="new"?"열기":mode==="replace"?"교체":"추가")}</button>
       </div>
-    </section>)}
-    <label className="button secondary full template-photo-replace" style={{marginTop:16}}><Upload size={17}/> 다른 템플릿 ZIP 가져오기
-      <input type="file" aria-label="다른 템플릿 ZIP 가져오기" accept=".zip" onChange={e=>{
-        const files=Array.from(e.target.files??[]);e.target.value="";if(files.length)void onImport(files);
-      }}/>
-    </label>
     </>}
   </div>;
 }

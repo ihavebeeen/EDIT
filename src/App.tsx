@@ -47,6 +47,7 @@ import {
 } from "lucide-react";
 import type {
   Draft,
+  TemplateRef,
   Slide,
   Selection,
   Media,
@@ -73,10 +74,11 @@ import PhotoThumbnail from "./components/PhotoThumbnail";
 import { sameJson } from "./lib/jsonEqual";
 import AssetLibrary, { ShapeLibrary } from "./components/AssetLibrary";
 import TemplateLibrary from "./components/TemplateLibrary";
+import { defaultThemeRef, themeName, type GalleryTheme, type ApplyMode } from "./lib/templateCatalog";
 import { makePresetDraft, type PresetId } from "./lib/carouselPresets";
 import PrivateCloudPanel from "./components/PrivateCloudPanel";
 import { downloadPrivatePack, unpackPrivateRepositoryArchive, localPrivatePackReady, PRIVATE_PACK_INFO } from "./lib/privateCloud";
-import { loadPenpotTemplate, importPenpotTemplates, type TemplateInfo } from "./lib/penpotTemplates";
+import { loadPenpotTemplate, importPenpotTemplates } from "./lib/penpotTemplates";
 import TextInspector from "./components/TextInspector";
 import RichTextInspector from "./components/RichTextInspector";
 import { resolvedFieldStyle, fieldNames } from "./lib/textStyle";
@@ -200,7 +202,9 @@ export default function App() {
     [catalog, setCatalog] = useState<AssetCatalog>({ version: 1, assets: [] }),
     [assetStatus, setAssetStatus] = useState(""),
     [templateRevision, setTemplateRevision] = useState(0),
-    [templateStartTab, setTemplateStartTab] = useState<"built-in"|"private">("built-in"),
+    [templateStartTab, setTemplateStartTab] = useState<"all"|TemplateRef["source"]>("all"),
+    [templateStartRef,setTemplateStartRef] = useState<TemplateRef|undefined>(),
+    [templateStartMode,setTemplateStartMode] = useState<ApplyMode>("new"),
     [privateCloudReady, setPrivateCloudReady] = useState(false),
     [canvasOver, setCanvasOver] = useState(false),
     [storageBlocked, setStorageBlocked] = useState(false),
@@ -355,11 +359,10 @@ export default function App() {
     (async () => {
       try {
         navigator.storage?.persist?.().catch(() => false);
-        const existing = await db.listDrafts();
         const id = localStorage.getItem("carousel-active");
-        let d =
-          existing.find((x) => x.id === id) ??
-          existing.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        // Avoid parsing every other saved draft on the normal startup path.
+        let d = id ? await db.getDraft(id) : undefined;
+        if(!d)d=(await db.listDrafts()).sort((a,b)=>b.updatedAt-a.updatedAt)[0];
         if (!d) {
           d = sampleDraft();
           await db.saveDraft(d);
@@ -518,6 +521,10 @@ export default function App() {
     end();
     mutate(d => kind === "field" ? cmd.formatFieldText(d,slide.id,id as Field,range.start,range.end,patch) :
       cmd.formatTextLayer(d,slide.id,id,range.start,range.end,patch));
+  }
+  function createSlideFromTemplate() {
+    if(defaultThemeRef(draftRef.current??undefined))openTemplateGallery("all",true);
+    else createSlide();
   }
   function createSlide() {
     if (!slide) return;
@@ -1033,32 +1040,53 @@ export default function App() {
       toast("초안 목록을 불러올 수 없습니다.");
     }
   }
-  async function openBuiltInPreset(id:PresetId, append:boolean) {
-    setBusy("캐러셀 프리셋 적용 중…");
-    try {
-      const current=draftRef.current;
-      if(append&&current){
-        const next=makePresetDraft(id,current.height);
-        end();
-        mutate(d=>({...d,slides:[...d.slides,...next.slides]}));
-        selectSlide(next.slides[0].id);
-        setModal(null);
-        toast(next.slides.length+"장 프리셋을 현재 초안에 추가했습니다.");
-      }else{
-        await switchDraft(makePresetDraft(id));
-      }
-    }catch(e){console.error(e);toast("프리셋 적용에 실패했습니다.");}
-    finally{setBusy("");}
+  function openTemplateGallery(source:"all"|TemplateRef["source"]="all",resume=false) {
+    const ref=resume?defaultThemeRef(draftRef.current??undefined):undefined;
+    setTemplateStartTab(ref?.source??source);
+    setTemplateStartRef(ref);
+    setTemplateStartMode(resume?"insert":"new");
+    setModal("templates");
   }
-  async function openPenpotDesign(info:TemplateInfo) {
-    setBusy("Penpot 템플릿 불러오는 중…");
+  async function applyGalleryPages(theme:GalleryTheme,indices:number[],mode:ApplyMode) {
+    setBusy("선택한 페이지 적용 중…");
     try {
-      const next=await loadPenpotTemplate(info);
-      await switchDraft(next);
-      toast(info.count+"장 Penpot 템플릿을 열었습니다.");
-    } catch(e) {
-      console.error(e);toast("템플릿을 불러오지 못했습니다.");
-    } finally {setBusy("");}
+      const current=draftRef.current, after=slide?.id;
+      let next:Draft;
+      if(theme.ref.source==="built-in"){
+        const native=makePresetDraft(theme.ref.id as PresetId,mode==="new"?1350:current?.height??1350);
+        const selected=[...new Set(indices)].sort((a,b)=>a-b);
+        if(!selected.length||selected.some(i=>!native.slides[i]))throw Error("페이지 선택 오류");
+        next={...native,slides:selected.map(i=>native.slides[i])};
+      }else{
+        if(!theme.info)throw Error("템플릿 정보를 찾을 수 없습니다.");
+        next=await loadPenpotTemplate(theme.info,indices);
+      }
+      if(mode==="new"||!current){
+        await switchDraft(cmd.createTemplateDraft(next,theme.ref,theme.name));
+      }else{
+        // Load only images used by the selected pages. Reuse the existing draft URLs.
+        const incoming=await db.loadUrls(next);
+        if(draftRef.current!==current){
+          Object.values(incoming).filter(Boolean).forEach(URL.revokeObjectURL);
+          throw Error("초안이 변경되었습니다. 다시 시도해 주세요.");
+        }
+        const merged={...urlsRef.current};
+        for(const [id,url] of Object.entries(incoming)){
+          if(merged[id]&&url)URL.revokeObjectURL(url);
+          else if(url)merged[id]=url;
+        }
+        changeUrls(merged);
+        const oldIndex=current.slides.findIndex(s=>s.id===after);
+        const pos=oldIndex<0?current.slides.length:mode==="replace"?oldIndex:oldIndex+1;
+        end();
+        mutate(d=>cmd.applyTemplatePages(d,next,theme.ref,after,mode==="replace"));
+        const target=draftRef.current?.slides[pos];
+        if(target)selectSlide(target.id);
+        setMobilePane("canvas");setModal(null);
+      }
+      toast(next.slides.length+"장 템플릿 페이지 "+(mode==="new"?"열기":mode==="replace"?"교체":"추가")+" 완료");
+    }catch(e){console.error(e);toast("템플릿 페이지를 적용하지 못했습니다.");throw e;}
+    finally{setBusy("");}
   }
   async function switchDraft(d: Draft) {
     try {
@@ -1236,7 +1264,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v2.5</small>
+            <small>개인 캐러셀 작업실 · v2.6</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1328,13 +1356,16 @@ export default function App() {
                   <p><span className="desktop-note">끌어서 순서 변경</span><span className="mobile-note">화살표로 순서 변경</span></p>
                 </div>
                 <div className="slide-intro-actions">
-                  <button className="button secondary preset-mobile-entry" onClick={()=>{setTemplateStartTab("built-in");setModal("templates")}}><LayoutTemplate size={16}/> 프리셋</button>
-                  <IconButton title="슬라이드 추가" onClick={createSlide}>
+                  <button className="button secondary preset-mobile-entry" onClick={()=>openTemplateGallery("all")}><LayoutTemplate size={16}/> 템플릿</button>
+                  <IconButton title="슬라이드 추가" onClick={createSlideFromTemplate}>
                     <Plus size={21} />
                   </IconButton>
                 </div>
               </div>
-              <div className="template-entry"><button className="button secondary full" onClick={()=>{setTemplateStartTab("private");setModal("templates")}}><LayoutTemplate size={17}/> Penpot 디자인 템플릿</button></div>
+              <div className="template-entry">
+                {defaultThemeRef(draft)&&<div className="active-theme-card"><LayoutTemplate size={16}/><span><small>현재 템플릿</small><strong>{themeName(defaultThemeRef(draft))??draft.name}</strong></span><button type="button" className="text-button" onClick={()=>openTemplateGallery("all")}>변경</button></div>}
+                <button className="button secondary full" onClick={()=>openTemplateGallery("all",!!defaultThemeRef(draft))}><LayoutTemplate size={17}/> {defaultThemeRef(draft)?"템플릿 페이지 보기":"템플릿 선택"}</button>
+              </div>
               <div className="slide-list">
                 {draft.slides.map((s, i) => (
                   <div
@@ -1415,10 +1446,9 @@ export default function App() {
               </div>
               <div className="left-bottom">
                 {!privateCloudReady&&<button className="button secondary full template-open" onClick={()=>setModal("cloud")}><CloudDownload size={16}/> 개인 에셋 팩 가져오기</button>}
-                <button className="button secondary full template-open" onClick={()=>{setTemplateStartTab("built-in");setModal("templates")}}><LayoutTemplate size={17}/> 캐러셀 프리셋</button>
-
-                <button className="button add-slide" onClick={createSlide}>
-                  <Plus size={17} /> 슬라이드 추가
+                {defaultThemeRef(draft)&&<button className="button secondary full" onClick={createSlide}>빈 슬라이드 추가</button>}
+                <button className="button add-slide" onClick={createSlideFromTemplate}>
+                  <Plus size={17} /> {defaultThemeRef(draft)?"템플릿 페이지 추가":"슬라이드 추가"}
                 </button>
               </div>
             </>
@@ -1579,7 +1609,7 @@ export default function App() {
               <span className="dimension-label">1080 × {draft.height}</span>
             </div>
             <div className="workspace-toolbar-right">
-              <IconButton title="캐러셀 프리셋 열기" onClick={()=>{setTemplateStartTab("built-in");setModal("templates")}}><LayoutTemplate size={19}/></IconButton>
+              <IconButton title="템플릿 선택" onClick={()=>openTemplateGallery("all",!!defaultThemeRef(draft))}><LayoutTemplate size={19}/></IconButton>
               <IconButton title="자유 텍스트 추가" onClick={addFreeText}><Type size={19}/></IconButton>
               <IconButton title="도형 추가" onClick={() => { openLeft("media"); setMediaTab("shapes"); }}><Shapes size={18}/></IconButton>
               <button
@@ -2285,11 +2315,11 @@ export default function App() {
         </Modal>
       )}
       {modal === "cloud" && <Modal title="개인 에셋 동기화" onClose={closeModal}>
-        <PrivateCloudPanel ready={privateCloudReady} busy={!!busy} onConnect={connectPrivateCloud} onArchive={connectPrivateArchive} onTemplates={()=>{setTemplateStartTab("private");setModal("templates")}}/>
+        <PrivateCloudPanel ready={privateCloudReady} busy={!!busy} onConnect={connectPrivateCloud} onArchive={connectPrivateArchive} onTemplates={()=>openTemplateGallery("penpot")}/>
       </Modal>}
       {modal === "templates" && (
-        <Modal title="캐러셀 디자인 템플릿" onClose={closeModal} wide>
-          <TemplateLibrary initialTab={templateStartTab} onBuiltIn={openBuiltInPreset} onOpen={openPenpotDesign} revision={templateRevision} onImport={files=>registerAssets(files,"append")}/>
+        <Modal title="캐러셀 템플릿" onClose={closeModal} wide>
+          <TemplateLibrary initialTab={templateStartTab} initialTheme={templateStartRef} initialMode={templateStartMode} onApply={applyGalleryPages} onBlank={()=>{setModal(null);createSlide();}} revision={templateRevision} onImport={files=>registerAssets(files,"append")}/>
 
         </Modal>
       )}
@@ -2302,7 +2332,7 @@ export default function App() {
           >
             <Plus size={17} /> 새 초안 만들기
           </button>
-          <button className="button secondary full template-open" onClick={()=>{setTemplateStartTab("built-in");setModal("templates")}}><LayoutTemplate size={17}/> 캐러셀 프리셋에서 시작</button>
+          <button className="button secondary full template-open" onClick={()=>openTemplateGallery("all")}><LayoutTemplate size={17}/> 템플릿에서 시작</button>
           <div className="draft-list">
             {draftList.map((d) => (
               <div key={d.id} className="draft-row">

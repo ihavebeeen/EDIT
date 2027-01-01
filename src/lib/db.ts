@@ -74,6 +74,10 @@ export const listDrafts = async () =>
   (await operation<Draft[]>("drafts", "readonly", (s) => s.getAll())).map((d) =>
     migrateDraft(d),
   );
+export const getDraft = async (id:string) => {
+  const d=await operation<Draft|undefined>("drafts","readonly",s=>s.get(id));
+  return d?migrateDraft(d):undefined;
+};
 export const saveDraft = (d: Draft) =>
   operation("drafts", "readwrite", (s) => s.put(d));
 export const deleteDraft = (id: string) =>
@@ -158,7 +162,7 @@ export async function loadUrls(d: Draft) {
     for (const l of s.floating) if (isImageLayer(l) && l.assetId) ids.add(l.assetId);
   }
   const entries = await Promise.all(
-    [...ids].map(async (id) => {
+    [...ids].filter(id=>id&&!id.startsWith("template-slot-")).map(async (id) => {
       const blob = (await getBlob(id)) ?? (await getAssetBlob(id));
       return [id, blob ? URL.createObjectURL(blob) : ""] as const;
     }),
