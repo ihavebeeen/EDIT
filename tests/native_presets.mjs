@@ -238,3 +238,22 @@ assert.equal(sampleReview.photo.assetId,"");
 console.log("Design gates: 36 native pages, layered SVG/photographic designs, safe text bounds, no text collisions, non-destructive geometric review.");
 
 await import("./opinion_presets.mjs");
+
+/* Layer stack order is bottom-to-top and preserved through selected edits. */
+{
+  const d=makePresetDraft("blue-journal"),s=d.slides[0];
+  const available=s.floating.find(l=>!l.locked&&!l.hidden&&l.id!==s.floating.at(-1).id);
+  assert(available);
+  const top=cmd.moveFloatingElementTo(d,s.id,available.id,s.floating.length-1);
+  assert.equal(top.slides[0].floating.at(-1).id,available.id);
+  assert.equal(top.slides[0].floating.length,s.floating.length);
+  assert.deepEqual(top.slides[0].floating.filter(l=>l.id!==available.id),s.floating.filter(l=>l.id!==available.id));
+  const bottom=cmd.moveFloatingElementTo(top,s.id,available.id,0);
+  assert.equal(bottom.slides[0].floating[0].id,available.id);
+  const locked=cmd.setLayerFlags(bottom,s.id,available.id,{locked:true});
+  assert.deepEqual(cmd.moveFloatingElementTo(locked,s.id,available.id,2),locked);
+  const hidden=cmd.setLayerFlags(bottom,s.id,available.id,{hidden:true});
+  assert.deepEqual(cmd.moveFloatingElementTo(hidden,s.id,available.id,2),hidden);
+  assert.equal(d.slides[0],s);
+}
+console.log("Contextual inspector: immutable front/back layering, locked and hidden protection verified.");

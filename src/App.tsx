@@ -43,7 +43,7 @@ import {
   FileImage,
   Pencil,
   Shapes,
-  Sparkles, Type, Share2, ScanLine, Lock, Unlock, Eye, EyeOff, Clipboard, FlipHorizontal2, FlipVertical2, Link2, Unlink2,
+  Sparkles, Type, Share2, ScanLine, Lock, Unlock, Eye, EyeOff, Clipboard, FlipHorizontal2, FlipVertical2, Link2, Unlink2, Scissors, PanelRight, ChevronsUp, ChevronsDown,
 } from "lucide-react";
 import type {
   Draft,
@@ -58,6 +58,7 @@ import type {
   ShapeKind,
   SlideStyle,
   Field,
+  FontFamily,
   FloatingElement, AlignTarget, TextRange, TextMarkPatch,
 } from "./types/schema";
 import { blankSlide, newDraft, uid, legacyCrop, isImageLayer } from "./types/schema";
@@ -82,8 +83,9 @@ import PrivateCloudPanel from "./components/PrivateCloudPanel";
 import { downloadPrivatePack, unpackPrivateRepositoryArchive, localPrivatePackReady, PRIVATE_PACK_INFO } from "./lib/privateCloud";
 import { loadPenpotTemplate, importPenpotTemplates } from "./lib/penpotTemplates";
 import TextInspector from "./components/TextInspector";
+import CutoutStudio, { type CutoutSource } from "./components/CutoutStudio";
 import RichTextInspector from "./components/RichTextInspector";
-import { resolvedFieldStyle, fieldNames } from "./lib/textStyle";
+import { resolvedFieldStyle, fieldNames, fontInfo, fontOptions } from "./lib/textStyle";
 import ShapeInspector from "./components/ShapeInspector";
 import { shapeNames } from "./lib/shapeGeometry";
 import {
@@ -112,6 +114,8 @@ const layerLabel = (l: FloatingElement, draft: Draft) =>
   draft.media.find(m => m.id === l.assetId)?.name ?? (l.frame ? "사진 프레임" : "이미지"));
 
 type MobilePane = "canvas" | "slides" | "media" | "properties";
+type CutoutTarget = {draftId:string;slideId:string;slideNumber:number;source?:CutoutSource};
+type RightTab = "design" | "edit" | "layers";
 type ExportFile = { blob: Blob; name: string; url: string };
 const isAppleTouch = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 type SaveStatus = "loading" | "dirty" | "saving" | "saved" | "error";
@@ -197,7 +201,9 @@ export default function App() {
     [guides, setGuides] = useState(true),
     [leftTab, setLeftTab] = useState<"slides" | "media">("slides"),
     [mobilePane, setMobilePane] = useState<MobilePane>("canvas"),
-    [rightTab, setRightTab] = useState<"design" | "layers">("design"),
+    [rightTab, setRightTab] = useState<RightTab>("design"),
+    [cutoutTarget,setCutoutTarget] = useState<CutoutTarget|null>(null),
+    [layerDragOver,setLayerDragOver] = useState<string|null>(null),
     [mediaTab, setMediaTab] = useState<"photos" | "assets" | "shapes">(
       "photos",
     ),
@@ -237,6 +243,8 @@ export default function App() {
     frameTarget=useRef<{draftId:string;slideId:string;layerId:string}|null>(null),
     viewport = useRef<HTMLDivElement>(null),
     dragged = useRef<number | null>(null),
+    draggedLayer=useRef<string|null>(null),
+    inspectorScroll=useRef<HTMLDivElement>(null),
     saveTimer = useRef<number | undefined>(undefined);
   // iOS Safari's on-screen keyboard changes the visual, not layout, viewport.
   useEffect(() => {
@@ -478,13 +486,15 @@ export default function App() {
     setSelectedId(id);
     setSelection(null);
     setRichSelection(null);
+    setRightTab("design");
   }
-  const selectElement = useCallback((s: Selection) => {
+  const selectElement = useCallback((s: Selection, panel?: RightTab) => {
     setRichSelection(previous => previous && s && s.kind !== "photo" && s.kind === previous.kind && s.id === previous.id ? previous : null);
     setSelection(s);
-    if (s?.kind === "layer") setRightTab("layers");
-    if (s?.kind === "photo" || s?.kind === "field") setRightTab("design");
+    if(s) setRightTab(panel??"edit");
+    else setRightTab(prev=>prev==="edit"?"design":prev);
   }, []);
+  useEffect(()=>{if(inspectorScroll.current)inspectorScroll.current.scrollTop=0;},[rightTab,selection?.kind,selection?.kind==="layer"||selection?.kind==="field"?selection.id:undefined]);
   const draftId = draft?.id, activeSlideId = slide?.id;
   const rememberTextRange = useCallback((target: { kind: "field" | "layer"; id: string }, range: TextRange) => {
     if (!draftId || !activeSlideId) return;
@@ -923,6 +933,44 @@ export default function App() {
     selection?.kind === "layer"
       ? layers.find((l) => l.id === selection.id)
       : undefined;
+  function openCutout(media?:Media) {
+    if(!draft||!slide)return;
+    const selectedMedia=media??(selectedLayer&&isImageLayer(selectedLayer)
+      ?draft.media.find(m=>m.id===selectedLayer.assetId)
+      :selection?.kind==="photo"?draft.media.find(m=>m.id===slide.photo.assetId):undefined);
+    const url=selectedMedia?urls[selectedMedia.id]:undefined;
+    end();setCutoutTarget({draftId:draft.id,slideId:slide.id,slideNumber:index+1,source:selectedMedia&&url?{url,name:selectedMedia.name}:undefined});
+  }
+  async function addCutout(file:File) {
+    const target=cutoutTarget;
+    if(!target)throw Error("누끼 작업 화면을 다시 열어 주세요.");
+    const current=draftRef.current;
+    if(!current||current.id!==target.draftId||!current.slides.some(s=>s.id===target.slideId))throw Error("원래 슬라이드가 변경되었습니다.");
+    const {imageDimensions}=await import("./lib/imageDimensions");
+    const size=await imageDimensions(file),media:Media={id:uid(),name:file.name,type:"image/png",...size};
+    await db.saveBlob(media.id,file);
+    if(draftRef.current?.id!==target.draftId||!draftRef.current.slides.some(s=>s.id===target.slideId))throw Error("원래 슬라이드가 변경되었습니다.");
+    const layerId=uid(),ratio=Math.min(560/media.width,700/media.height,1),w=Math.max(20,Math.round(media.width*ratio)),h=Math.max(20,Math.round(media.height*ratio));
+    changeUrls({...urlsRef.current,[media.id]:URL.createObjectURL(file)});
+    end();
+    mutate(d=>cmd.addFloatingElement(cmd.addMedia(d,[media]),target.slideId,{
+      kind:"image",id:layerId,assetId:media.id,name:"누끼 · "+file.name.replace(/\.png$/i,""),
+      x:Math.round((1080-w)/2),y:Math.round((d.height-h)/2),width:w,height:h,rotation:0,opacity:1,lockAspect:true,crop:{x:50,y:50,zoom:1,fit:"contain"}
+    }));
+    setSelectedId(target.slideId);setCutoutTarget(null);selectElement({kind:"layer",id:layerId});setMobilePane("properties");toast("누끼 이미지를 새 레이어로 추가했습니다.");
+  }
+  function moveLayerTo(id:string,position:number) {
+    if(slide)mutate(d=>cmd.moveFloatingElementTo(d,slide.id,id,position));
+  }
+  function layerOrderControls(l:FloatingElement) {
+    const i=layers.findIndex(x=>x.id===l.id),disabled=!!(l.hidden||l.locked);
+    return <div className="inspector-layer-order" aria-label="레이어 순서">
+      <IconButton title="맨 앞으로" disabled={disabled||i===layers.length-1} onClick={()=>moveLayerTo(l.id,layers.length-1)}><ChevronsUp size={17}/></IconButton>
+      <IconButton title="한 단계 앞으로" disabled={disabled||i===layers.length-1} onClick={()=>moveLayerTo(l.id,i+1)}><ArrowUp size={17}/></IconButton>
+      <IconButton title="한 단계 뒤로" disabled={disabled||i===0} onClick={()=>moveLayerTo(l.id,i-1)}><ArrowDown size={17}/></IconButton>
+      <IconButton title="맨 뒤로" disabled={disabled||i===0} onClick={()=>moveLayerTo(l.id,0)}><ChevronsDown size={17}/></IconButton>
+    </div>;
+  }
   function duplicateSelectedLayer() {
     if (!slide || !selectedLayer) return;
     const id = uid();
@@ -964,11 +1012,11 @@ export default function App() {
   }
   useEffect(() => {
     const copy = (e: ClipboardEvent) => {
-      if (modal || busy || isEditing(e.target) || window.getSelection()?.toString()) return;
+      if (modal || cutoutTarget || busy || isEditing(e.target) || window.getSelection()?.toString()) return;
       if (selectedLayer) copySelectedLayer(e);
     };
     const paste = (e: ClipboardEvent) => {
-      if (modal || busy || !slide || isEditing(e.target)) return;
+      if (modal || cutoutTarget || busy || !slide || isEditing(e.target)) return;
       const files = clipboardImages(e.clipboardData);
       if (files.length) {
         e.preventDefault(); e.stopPropagation();
@@ -983,7 +1031,7 @@ export default function App() {
     window.addEventListener("copy", copy);
     window.addEventListener("paste", paste, true);
     return () => { window.removeEventListener("copy", copy); window.removeEventListener("paste", paste, true); };
-  }, [draft, slide?.id, selectedLayer, modal, busy]);
+  }, [draft, slide?.id, selectedLayer, modal, busy, cutoutTarget]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       const target = e.target as HTMLElement;
@@ -993,6 +1041,7 @@ export default function App() {
           "input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]",
         ) ||
         modal ||
+        cutoutTarget ||
         busy
       )
         return;
@@ -1049,7 +1098,7 @@ export default function App() {
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [draft, slide, selection, modal, busy, selectedLayer]);
+  }, [draft, slide, selection, modal, busy, selectedLayer, cutoutTarget]);
   async function showDrafts() {
     try {
       if (draftRef.current) await saveNow(draftRef.current);
@@ -1205,7 +1254,7 @@ export default function App() {
     const {base,plan}=prepared;
     if(draftRef.current!==base)throw Error("검증 후 초안이 변경되었습니다. 다시 검증하세요.");
     if(!guard())throw Error("MCP 편집 권한이 해제되었습니다.");
-    if(busy||(importing.current&&plan.assetIds.length))throw Error("다른 작업이 진행 중입니다. 완료 후 다시 시도하세요.");
+    if(busy||cutoutTarget||(importing.current&&plan.assetIds.length))throw Error("다른 작업이 진행 중입니다. 완료 후 다시 시도하세요.");
     const loaded:Record<string,string>={};
     try{
       for(const id of plan.assetIds){
@@ -1276,7 +1325,7 @@ export default function App() {
   );
   return (
     <div className="app-shell">
-      <header className="topbar">
+      <header className="topbar" inert={!!cutoutTarget}>
         <div className="brand">
           <div className="brand-logo">
             <Layers size={22} strokeWidth={2.3} />
@@ -1285,7 +1334,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v2.7</small>
+            <small>개인 캐러셀 작업실 · v2.8</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1352,7 +1401,7 @@ export default function App() {
         </button>
         </div>
       </header>
-      <div className={`editor-grid mobile-pane-${mobilePane}`}>
+      <div className={`editor-grid mobile-pane-${mobilePane}`} inert={!!cutoutTarget}>
         <aside className="left-panel">
           <div className="panel-tabs">
             <button
@@ -1630,6 +1679,7 @@ export default function App() {
               <span className="dimension-label">1080 × {draft.height}</span>
             </div>
             <div className="workspace-toolbar-right">
+              <button type="button" className="button secondary cutout-entry" title="이미지 누끼 작업실" onClick={()=>openCutout()}><Scissors size={17}/><span>누끼</span></button>
               <IconButton title="템플릿 선택" onClick={()=>openTemplateGallery("all",!!defaultThemeRef(draft))}><LayoutTemplate size={19}/></IconButton>
               <IconButton title="구도 검토" onClick={()=>setModal("composition")}><ScanLine size={18}/></IconButton>
               <IconButton title="자유 텍스트 추가" onClick={addFreeText}><Type size={19}/></IconButton>
@@ -1730,13 +1780,14 @@ export default function App() {
           </div>
         </main>
         <aside className="right-panel">
-          <div className="panel-tabs">
+          <div className="panel-tabs inspector-tabs">
             <button
               className={rightTab === "design" ? "current" : ""}
               onClick={() => setRightTab("design")}
             >
-              <Settings2 size={16} /> 디자인
+              <Settings2 size={14} /> 슬라이드
             </button>
+            <button className={rightTab==="edit"?"current":""} disabled={!selection} onClick={()=>setRightTab("edit")}><PanelRight size={15}/> 편집</button>
             <button
               className={rightTab === "layers" ? "current" : ""}
               onClick={() => setRightTab("layers")}
@@ -1745,13 +1796,250 @@ export default function App() {
               <span className="count">{layers.length}</span>
             </button>
           </div>
-          <div className="inspector-scroll">
-            {rightTab === "design" ? (
+          <div className="inspector-scroll" ref={inspectorScroll}>
+            {rightTab==="edit"&&selectedLayer ? (
+              <>
+                <div className="selected-inspector-head">
+                  <div className="selected-inspector-kind">{selectedLayer.kind==="text"?<Type size={17}/>:selectedLayer.kind==="shape"?<Shapes size={17}/>:<ImageIcon size={17}/>}</div>
+                  <div><small>{selectedLayer.kind==="text"?"텍스트":selectedLayer.kind==="shape"?"도형":"이미지"} 편집</small>
+                    <strong title={layerLabel(selectedLayer,draft)}>{layerLabel(selectedLayer,draft)}</strong></div>
+                  <IconButton title="레이어 목록" onClick={()=>setRightTab("layers")}><Layers size={17}/></IconButton>
+                </div>
+                {layerOrderControls(selectedLayer)}
+                  <>
+                    <details className="inspector-advanced" open={selectedLayer.locked||selectedLayer.hidden||undefined}>
+                      <summary>레이어 설정 <span>잠금 · 숨김 · 비율 · 복제</span></summary>
+                      <div className="layer-tools">
+                        <button className="button secondary" onClick={duplicateSelectedLayer}><Copy size={15}/> 레이어 복제</button>
+                        <button className="button secondary" aria-pressed={!!selectedLayer.locked} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {locked:!selectedLayer.locked}))}>{selectedLayer.locked ? <Lock size={15}/> : <Unlock size={15}/>} {selectedLayer.locked ? "잠금 해제" : "잠금"}</button>
+                        <button className="button secondary" aria-pressed={!!selectedLayer.hidden} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {hidden:!selectedLayer.hidden}))}>{selectedLayer.hidden ? <EyeOff size={15}/> : <Eye size={15}/>} {selectedLayer.hidden ? "표시" : "숨기기"}</button>
+                        <button className="button secondary" aria-pressed={!!selectedLayer.lockAspect} disabled={!!selectedLayer.locked || !!selectedLayer.hidden} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {lockAspect:!selectedLayer.lockAspect}))}>{selectedLayer.lockAspect ? <Link2 size={15}/> : <Unlink2 size={15}/>} 비율 고정</button>
+                      </div>
+                      {(selectedLayer.locked || selectedLayer.hidden) && <p className="layer-control-note">잠금을 해제하거나 표시하면 편집할 수 있습니다.</p>}
+                    </details>
+                    <fieldset className="layer-controls-disabled" disabled={!!selectedLayer.locked || !!selectedLayer.hidden}>
+                    {selectedLayer.kind==="text"&&<Section title="텍스트">
+                      <label className="shape-direction-label">글꼴<select aria-label="빠른 글꼴" value={selectedLayer.textStyle.fontFamily??"sans"} onChange={e=>{
+                        const fontFamily=e.target.value as FontFamily,weights=fontInfo[fontFamily].weights;
+                        mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontFamily,...(weights?{fontWeight:weights.reduce((best,w)=>Math.abs(w-selectedLayer.textStyle.fontWeight)<Math.abs(best-selectedLayer.textStyle.fontWeight)?w:best)}:{})}));
+                      }}>{fontOptions.map(id=><option value={id} key={id}>{fontInfo[id].name}</option>)}</select></label>
+                      <div className="position-grid quick-text-grid">
+                        <label>글자 크기 (px)<input aria-label="글자 크기" type="number" min={12} max={240} value={selectedLayer.textStyle.fontSize} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontSize:Math.max(12,Math.min(240,+e.target.value))}));}}/></label>
+                        <label>글자색<input aria-label="빠른 글자색" type="color" value={selectedLayer.textStyle.color} onPointerDown={begin} onBlur={end} onChange={e=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{color:e.target.value}))}/></label>
+                      </div>
+                    </Section>}
+                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="이미지 도구"><button className="button secondary full inspector-cutout" onClick={()=>openCutout()}><Scissors size={16}/> 이미지 누끼 작업실 열기</button></Section>}
+                    <Section title="위치 및 박스 크기">
+                      <div className="position-grid">
+                        {(
+                          ["x", "y", "width", "height", "rotation"] as const
+                        ).map((k) => (
+                          <label key={k}>
+                            {
+                              {
+                                x: "X",
+                                y: "Y",
+                                width: "너비",
+                                height: "높이",
+                                rotation: "회전 °",
+                              }[k]
+                            }
+                            <input
+                              type="number"
+                              aria-label={{x:"X 위치",y:"Y 위치",width:"박스 너비",height:"박스 높이",rotation:"회전 각도"}[k]}
+                              value={selectedLayer[k]}
+                              onFocus={begin}
+                              onBlur={end}
+                              onChange={(e) => {
+                                if (e.target.value !== "")
+                                  layerChange(selectedLayer.id, {
+                                    [k]: Number(e.target.value),
+                                  });
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <Range
+                        label="투명도"
+                        value={Math.round(selectedLayer.opacity * 100)}
+                        min={0}
+                        max={100}
+                        unit="%"
+                        onChange={(v) =>
+                          layerChange(selectedLayer.id, { opacity: v / 100 })
+                        }
+                        begin={begin}
+                        end={end}
+                      />
+                    </Section>
+                    <Section title="캔버스 기준 정렬">
+                      <div className="canvas-align-grid">
+                        {([["left","왼쪽"],["center-x","가로 중앙"],["right","오른쪽"],["top","위쪽"],["center-y","세로 중앙"],["bottom","아래쪽"]] as [AlignTarget,string][]).map(([target,label])=><button className="button secondary" key={target} aria-label={"캔버스 "+label+" 정렬"} onClick={() => mutate(d => cmd.alignLayer(d, slide.id, selectedLayer.id, target))}>{label}</button>)}
+                      </div>
+                    </Section>
+                    {selectedLayer.kind === "text" ? <>
+                      <RichTextInspector key={selectedLayer.id}
+                        text={selectedLayer.text} label="자유 텍스트 문구"
+                        range={currentTextRange("layer",selectedLayer.id)}
+                        onRange={range => rememberTextRange({kind:"layer",id:selectedLayer.id},range)}
+                        onText={text=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,text))}
+                        onFormat={patch=>applyRichFormat("layer",selectedLayer.id,selectedLayer.text,patch)}
+                        begin={begin} end={end}
+                      />
+                      <Section title="텍스트 박스">
+                        <button className="button secondary auto-fit-toggle" aria-pressed={!!selectedLayer.autoFit}
+                          onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}>
+                          텍스트 박스 자동 맞춤 · {selectedLayer.autoFit ? "켜짐" : "꺼짐"}
+                        </button>
+                        {fitResult?.id === selectedLayer.id && <p className="layer-control-note" aria-live="polite">
+                          실제 글자 크기: <strong>{fitResult.size}px</strong>{selectedLayer.autoFit ? " · 설정 크기는 최대값입니다." : ""}
+                          {fitResult.overflow && " · 박스 밖으로 넘치는 텍스트가 있습니다."}
+                        </p>}
+                        <p className="layer-control-note">캔버스에서 더블클릭해 직접 편집하거나 박스를 조절하세요.</p>
+                      </Section>
+                      <TextInspector title="상세 텍스트 스타일" value={selectedLayer.textStyle} begin={begin} end={end} box hidePrimary
+                        onStraighten={()=>mutate(d=>cmd.updateTextLayer(cmd.updateFloatingElement(d,slide.id,selectedLayer.id,{rotation:0}),slide.id,selectedLayer.id,undefined,{italic:false}))}
+                        onChange={patch=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,patch))}/>
+                    </> : selectedLayer.kind === "shape" ? (
+                      <ShapeInspector
+                        layer={selectedLayer}
+                        begin={begin}
+                        end={end}
+                        onChange={(patch) =>
+                          mutate((d) =>
+                            cmd.updateShapeProps(
+                              d,
+                              slide.id,
+                              selectedLayer.id,
+                              patch,
+                            ),
+                          )
+                        }
+                      />
+                    ) : (
+                      <Section title="이미지 편집">
+                        <label className="button secondary full template-photo-replace"><Upload size={16}/> {selectedLayer.assetId ? "사진 바꾸기" : "사진 넣기"}
+                          <input type="file" accept="image/png,image/webp,image/jpeg,image/avif,image/heic,image/heif" onChange={e=>{
+                            const file=e.target.files?.[0];e.target.value="";
+                            if(file)void replaceLayerPhoto(file,{draftId:draft.id,slideId:slide.id,layerId:selectedLayer.id});
+                          }}/>
+                        </label>
+                        {selectedLayer.mask && <div className="layer-tools"><button className="button secondary" onClick={()=>layerChange(selectedLayer.id,{mask:null})}>사진 마스크 해제</button></div>}
+                        {selectedLayer.opinionRole==="photo"&&<label className="shape-direction-label">사진 맞춤
+                          <select aria-label="사진 맞춤" value={selectedLayer.crop?.fit??"cover"} onChange={e=>layerChange(selectedLayer.id,{crop:{...(selectedLayer.crop??legacyCrop),fit:e.target.value as "cover"|"contain",zoom:1}})}>
+                            <option value="cover">채우기 · 크롭</option><option value="contain">원본 전체 표시</option>
+                          </select>
+                        </label>}
+                        {selectedLayer.frame && !selectedLayer.mask && selectedLayer.opinionRole!=="photo" && <>
+                          <button className="button secondary full" aria-pressed={!!selectedLayer.frame.cutout} onClick={()=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,cutout:!selectedLayer.frame!.cutout},crop:{...(selectedLayer.crop??legacyCrop),fit:selectedLayer.frame!.cutout?"cover":"contain"}})}>투명 사진 배경 · {selectedLayer.frame.cutout?"켜짐":"꺼짐"}</button>
+                          {selectedLayer.frame.cutout ? <p className="layer-control-note">투명 PNG/WebP의 실제 외곽선을 사용합니다. 일반 JPG의 배경을 자동 제거하지는 않습니다.</p> :
+                            <Range label="프레임 곡률" value={selectedLayer.frame.radius} min={0} max={520} onChange={radius=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,radius}})} begin={begin} end={end}/>}
+                          <Range label={selectedLayer.frame.cutout?"누끼 테두리":"프레임 테두리"} value={selectedLayer.frame.borderWidth} min={0} max={60} onChange={borderWidth=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderWidth}})} begin={begin} end={end}/>
+                          {!selectedLayer.frame.cutout&&<label className="color-row"><span>프레임 배경색</span><input type="color" aria-label="프레임 배경색" value={selectedLayer.frame.background} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,background:e.target.value}})}/></label>}
+                          <label className="color-row"><span>프레임 테두리색</span><input type="color" aria-label="프레임 테두리색" value={selectedLayer.frame.borderColor} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderColor:e.target.value}})}/></label>
+                        </>}
+                        <div className="layer-tools">
+                          <button className="button secondary" aria-pressed={!!selectedLayer.flipX} onClick={() => layerChange(selectedLayer.id, {flipX: !selectedLayer.flipX})}><FlipHorizontal2 size={15}/> 가로 반전</button>
+                          <button className="button secondary" aria-pressed={!!selectedLayer.flipY} onClick={() => layerChange(selectedLayer.id, {flipY: !selectedLayer.flipY})}><FlipVertical2 size={15}/> 세로 반전</button>
+                        </div>
+                        <Range
+                          label="크롭 X"
+                          value={(selectedLayer.crop ?? legacyCrop).x}
+                          min={0}
+                          max={100}
+                          unit="%"
+                          onChange={(x) =>
+                            layerChange(selectedLayer.id, {
+                              crop: {
+                                ...(selectedLayer.crop ?? legacyCrop),
+                                x,
+                                fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover",
+                              },
+                            })
+                          }
+                          begin={begin}
+                          end={end}
+                        />
+                        <Range
+                          label="크롭 Y"
+                          value={(selectedLayer.crop ?? legacyCrop).y}
+                          min={0}
+                          max={100}
+                          unit="%"
+                          onChange={(y) =>
+                            layerChange(selectedLayer.id, {
+                              crop: {
+                                ...(selectedLayer.crop ?? legacyCrop),
+                                y,
+                                fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover",
+                              },
+                            })
+                          }
+                          begin={begin}
+                          end={end}
+                        />
+                        <Range
+                          label="크롭 확대"
+                          value={(selectedLayer.crop ?? legacyCrop).zoom}
+                          min={1}
+                          max={5}
+                          step={0.05}
+                          unit="×"
+                          onChange={(zoom) =>
+                            layerChange(selectedLayer.id, {
+                              crop: {
+                                ...(selectedLayer.crop ?? legacyCrop),
+                                zoom,
+                                fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover",
+                              },
+                            })
+                          }
+                          begin={begin}
+                          end={end}
+                        />
+                        <button
+                          className="button secondary full"
+                          onClick={() =>
+                            layerChange(selectedLayer.id, {
+                              crop: { x: 50, y: 50, zoom: 1, fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover" },
+                            })
+                          }
+                        >
+                          크롭 초기화
+                        </button>
+                      </Section>
+                    )}
+                    <Section title="레이어 삭제">
+                      <button
+                        className="button danger full"
+                        onClick={() => {
+                          mutate((d) =>
+                            selectedLayer.kind === "shape"
+                              ? cmd.removeShape(d, slide.id, selectedLayer.id)
+                              : cmd.removeFloatingElement(
+                                  d,
+                                  slide.id,
+                                  selectedLayer.id,
+                                ),
+                          );
+                          setSelection(null);
+        setRichSelection(null);
+                        }}
+                      >
+                        <Trash2 size={16} /> 레이어 삭제
+                      </button>
+                    </Section>
+                    </fieldset>
+                  </>
+
+              </>
+            ) : rightTab !== "layers" ? (
               <>
                 <div className="inspector-title">
                   <div>
                     <p>슬라이드 {String(index + 1).padStart(2, "0")}</p>
-                    <h2>스타일 설정</h2>
+                    <h2>{rightTab==="edit"&&selection?.kind==="field"?fieldNames[selection.id]+" 편집":rightTab==="edit"&&selection?.kind==="photo"?"사진 편집":"슬라이드 설정"}</h2>
                   </div>
                   <IconButton
                     title="슬라이드 스타일 초기화"
@@ -1778,6 +2066,11 @@ export default function App() {
                   onReset={() => mutate(d => cmd.updateFieldStyle(d, slide.id, selection.id, null))}
                   begin={begin} end={end}
                 />}
+                {rightTab==="edit"&&selection?.kind==="field"&&<Section title="텍스트 위치">
+                  <div className="position-grid">{(["x","y"] as const).map(k=><label key={k}>{k.toUpperCase()}<input aria-label={k==="x"?"텍스트 X 위치":"텍스트 Y 위치"} type="number" value={slide.offsets[selection.id][k]} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.setElementOffset(d,slide.id,selection.id,{...slide.offsets[selection.id],[k]:Number(e.target.value)}));}}/></label>)}</div>
+                  <p className="layer-control-note">고정 레이아웃의 기본 문구입니다. 자유 텍스트 레이어는 박스의 너비·높이까지 조정할 수 있습니다.</p>
+                </Section>}
+                {rightTab==="edit"&&selection?.kind==="photo"&&slide.photo.assetId&&<Section title="사진 도구"><button className="button secondary full" onClick={()=>openCutout()}><Scissors size={16}/> 누끼 작업실 열기</button></Section>}
                 <Section title="배치 프리셋">
                   <LayoutPicker
                     value={slide.layout}
@@ -1975,7 +2268,7 @@ export default function App() {
                 <div className="inspector-title">
                   <div>
                     <p>슬라이드 {String(index + 1).padStart(2, "0")}</p>
-                    <h2>자유 레이어</h2>
+                    <h2>레이어 순서</h2>
                   </div>
                   <IconButton
                     title="이미지 레이어 추가"
@@ -2000,6 +2293,11 @@ export default function App() {
                     <button className="button secondary" onClick={() => openLeft("media")}><ImageIcon size={15}/> 미디어에서 추가</button>
                     <button className="button secondary" onClick={addPhotoFrame}><ImageIcon size={15}/> 사진 프레임 추가</button>
                   </div>
+                  <button className="button secondary full layer-cutout-entry" onClick={()=>openCutout()}><Scissors size={15}/> 이미지 누끼 작업실</button>
+                  {selectedLayer&&<div className="layer-list-actions">
+                    {layerOrderControls(selectedLayer)}
+                    <button className="button secondary full" onClick={()=>setRightTab("edit")}><PanelRight size={15}/> 선택 레이어 편집</button>
+                  </div>}
                   <div className="layer-tools">
                     <button className="button secondary" disabled={!selectedLayer} onClick={() => copySelectedLayer()}><Copy size={15}/> 레이어 복사</button>
                     <button className="button secondary" disabled={!hasCopiedLayer} onClick={() => void pasteCopiedLayer()}><Clipboard size={15}/> 레이어 붙여넣기</button>
@@ -2010,10 +2308,18 @@ export default function App() {
                       조절하세요.
                     </p>
                   ) : (
+                    <>
+                    <div className="layer-stack-label"><span>맨 앞</span><span>드래그해 순서 변경</span></div>
                     <div className="layer-list">
                       {[...layers].reverse().map((l) => (
-                        <div key={l.id} className={"layer-row-wrap" + (selectedLayer?.id === l.id ? " current" : "") + (l.hidden ? " is-hidden" : "")}>
-                          <button className="layer-row" title={layerLabel(l, draft)} onClick={() => selectElement({kind:"layer",id:l.id})}>
+                        <div key={l.id} className={"layer-row-wrap" + (selectedLayer?.id === l.id ? " current" : "") + (l.hidden ? " is-hidden" : "") +(layerDragOver===l.id?" layer-drag-over":"")}
+                          onDragOver={e=>{if(draggedLayer.current&&draggedLayer.current!==l.id){e.preventDefault();e.dataTransfer.dropEffect="move";setLayerDragOver(l.id);}}}
+                          onDragLeave={()=>setLayerDragOver(prev=>prev===l.id?null:prev)}
+                          onDrop={e=>{if(draggedLayer.current){e.preventDefault();moveLayerTo(draggedLayer.current,layers.findIndex(x=>x.id===l.id));draggedLayer.current=null;setLayerDragOver(null);}}}>
+                          <span className={"layer-drag-handle"+(l.locked||l.hidden?" disabled":"")} title="드래그하여 레이어 순서 변경" draggable={!l.locked&&!l.hidden}
+                            onDragStart={e=>{draggedLayer.current=l.id;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",l.id);}}
+                            onDragEnd={()=>{draggedLayer.current=null;setLayerDragOver(null);}}><GripVertical size={16}/></span>
+                          <button className="layer-row" title={layerLabel(l, draft)} onClick={() => selectElement({kind:"layer",id:l.id},"layers")} onDoubleClick={()=>setRightTab("edit")}>
                             {l.kind === "shape" ? <span className="shape-mini"><Shapes size={18}/></span> :
                               l.kind === "text" ? <span className="shape-mini"><Type size={18}/></span> :
                               urls[l.assetId] ? <img src={urls[l.assetId]} alt=""/> : <span className="shape-mini"><ImageIcon size={18}/></span>}
@@ -2030,261 +2336,16 @@ export default function App() {
                         </div>
                       ))}
                     </div>
+                    <div className="layer-stack-label layer-stack-bottom"><span>맨 뒤</span><span>슬라이드 기본 요소 위</span></div>
+                    </>
                   )}
                 </Section>
-                {selectedLayer && (
-                  <>
-                    <Section title="레이어 편집">
-                      <div className="layer-tools">
-                        <button className="button secondary" onClick={duplicateSelectedLayer}><Copy size={15}/> 레이어 복제</button>
-                        <button className="button secondary" aria-pressed={!!selectedLayer.locked} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {locked:!selectedLayer.locked}))}>{selectedLayer.locked ? <Lock size={15}/> : <Unlock size={15}/>} {selectedLayer.locked ? "잠금 해제" : "잠금"}</button>
-                        <button className="button secondary" aria-pressed={!!selectedLayer.hidden} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {hidden:!selectedLayer.hidden}))}>{selectedLayer.hidden ? <EyeOff size={15}/> : <Eye size={15}/>} {selectedLayer.hidden ? "표시" : "숨기기"}</button>
-                        <button className="button secondary" aria-pressed={!!selectedLayer.lockAspect} disabled={!!selectedLayer.locked || !!selectedLayer.hidden} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {lockAspect:!selectedLayer.lockAspect}))}>{selectedLayer.lockAspect ? <Link2 size={15}/> : <Unlink2 size={15}/>} 비율 고정</button>
-                      </div>
-                      {(selectedLayer.locked || selectedLayer.hidden) && <p className="layer-control-note">잠금을 해제하거나 표시하면 편집할 수 있습니다.</p>}
-                    </Section>
-                    <fieldset className="layer-controls-disabled" disabled={!!selectedLayer.locked || !!selectedLayer.hidden}>
-                    <Section title="위치 및 크기">
-                      <div className="position-grid">
-                        {(
-                          ["x", "y", "width", "height", "rotation"] as const
-                        ).map((k) => (
-                          <label key={k}>
-                            {
-                              {
-                                x: "X",
-                                y: "Y",
-                                width: "너비",
-                                height: "높이",
-                                rotation: "회전 °",
-                              }[k]
-                            }
-                            <input
-                              type="number"
-                              value={selectedLayer[k]}
-                              onFocus={begin}
-                              onBlur={end}
-                              onChange={(e) => {
-                                if (e.target.value !== "")
-                                  layerChange(selectedLayer.id, {
-                                    [k]: Number(e.target.value),
-                                  });
-                              }}
-                            />
-                          </label>
-                        ))}
-                      </div>
-                      <Range
-                        label="투명도"
-                        value={Math.round(selectedLayer.opacity * 100)}
-                        min={0}
-                        max={100}
-                        unit="%"
-                        onChange={(v) =>
-                          layerChange(selectedLayer.id, { opacity: v / 100 })
-                        }
-                        begin={begin}
-                        end={end}
-                      />
-                    </Section>
-                    <Section title="캔버스 기준 정렬">
-                      <div className="canvas-align-grid">
-                        {([["left","왼쪽"],["center-x","가로 중앙"],["right","오른쪽"],["top","위쪽"],["center-y","세로 중앙"],["bottom","아래쪽"]] as [AlignTarget,string][]).map(([target,label])=><button className="button secondary" key={target} aria-label={"캔버스 "+label+" 정렬"} onClick={() => mutate(d => cmd.alignLayer(d, slide.id, selectedLayer.id, target))}>{label}</button>)}
-                      </div>
-                    </Section>
-                    {selectedLayer.kind === "text" ? <>
-                      <RichTextInspector key={selectedLayer.id}
-                        text={selectedLayer.text} label="자유 텍스트 문구"
-                        range={currentTextRange("layer",selectedLayer.id)}
-                        onRange={range => rememberTextRange({kind:"layer",id:selectedLayer.id},range)}
-                        onText={text=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,text))}
-                        onFormat={patch=>applyRichFormat("layer",selectedLayer.id,selectedLayer.text,patch)}
-                        begin={begin} end={end}
-                      />
-                      <Section title="텍스트 박스">
-                        <button className="button secondary auto-fit-toggle" aria-pressed={!!selectedLayer.autoFit}
-                          onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}>
-                          텍스트 박스 자동 맞춤 · {selectedLayer.autoFit ? "켜짐" : "꺼짐"}
-                        </button>
-                        {fitResult?.id === selectedLayer.id && <p className="layer-control-note" aria-live="polite">
-                          실제 글자 크기: <strong>{fitResult.size}px</strong>{selectedLayer.autoFit ? " · 설정 크기는 최대값입니다." : ""}
-                          {fitResult.overflow && " · 박스 밖으로 넘치는 텍스트가 있습니다."}
-                        </p>}
-                        <p className="layer-control-note">캔버스에서 더블클릭해 직접 편집하거나 박스를 조절하세요.</p>
-                      </Section>
-                      <TextInspector title="텍스트 스타일" value={selectedLayer.textStyle} begin={begin} end={end} box
-                        onStraighten={()=>mutate(d=>cmd.updateTextLayer(cmd.updateFloatingElement(d,slide.id,selectedLayer.id,{rotation:0}),slide.id,selectedLayer.id,undefined,{italic:false}))}
-                        onChange={patch=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,patch))}/>
-                    </> : selectedLayer.kind === "shape" ? (
-                      <ShapeInspector
-                        layer={selectedLayer}
-                        begin={begin}
-                        end={end}
-                        onChange={(patch) =>
-                          mutate((d) =>
-                            cmd.updateShapeProps(
-                              d,
-                              slide.id,
-                              selectedLayer.id,
-                              patch,
-                            ),
-                          )
-                        }
-                      />
-                    ) : (
-                      <Section title="이미지 크롭">
-                        <label className="button secondary full template-photo-replace"><Upload size={16}/> {selectedLayer.assetId ? "사진 바꾸기" : "사진 넣기"}
-                          <input type="file" accept="image/png,image/webp,image/jpeg,image/avif,image/heic,image/heif" onChange={e=>{
-                            const file=e.target.files?.[0];e.target.value="";
-                            if(file)void replaceLayerPhoto(file,{draftId:draft.id,slideId:slide.id,layerId:selectedLayer.id});
-                          }}/>
-                        </label>
-                        {selectedLayer.mask && <div className="layer-tools"><button className="button secondary" onClick={()=>layerChange(selectedLayer.id,{mask:null})}>사진 마스크 해제</button></div>}
-                        {selectedLayer.opinionRole==="photo"&&<label className="shape-direction-label">사진 맞춤
-                          <select aria-label="사진 맞춤" value={selectedLayer.crop?.fit??"cover"} onChange={e=>layerChange(selectedLayer.id,{crop:{...(selectedLayer.crop??legacyCrop),fit:e.target.value as "cover"|"contain",zoom:1}})}>
-                            <option value="cover">채우기 · 크롭</option><option value="contain">원본 전체 표시</option>
-                          </select>
-                        </label>}
-                        {selectedLayer.frame && !selectedLayer.mask && selectedLayer.opinionRole!=="photo" && <>
-                          <button className="button secondary full" aria-pressed={!!selectedLayer.frame.cutout} onClick={()=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,cutout:!selectedLayer.frame!.cutout},crop:{...(selectedLayer.crop??legacyCrop),fit:selectedLayer.frame!.cutout?"cover":"contain"}})}>투명 사진 배경 · {selectedLayer.frame.cutout?"켜짐":"꺼짐"}</button>
-                          {selectedLayer.frame.cutout ? <p className="layer-control-note">투명 PNG/WebP의 실제 외곽선을 사용합니다. 일반 JPG의 배경을 자동 제거하지는 않습니다.</p> :
-                            <Range label="프레임 곡률" value={selectedLayer.frame.radius} min={0} max={520} onChange={radius=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,radius}})} begin={begin} end={end}/>}
-                          <Range label={selectedLayer.frame.cutout?"누끼 테두리":"프레임 테두리"} value={selectedLayer.frame.borderWidth} min={0} max={60} onChange={borderWidth=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderWidth}})} begin={begin} end={end}/>
-                          {!selectedLayer.frame.cutout&&<label className="color-row"><span>프레임 배경색</span><input type="color" aria-label="프레임 배경색" value={selectedLayer.frame.background} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,background:e.target.value}})}/></label>}
-                          <label className="color-row"><span>프레임 테두리색</span><input type="color" aria-label="프레임 테두리색" value={selectedLayer.frame.borderColor} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderColor:e.target.value}})}/></label>
-                        </>}
-                        <div className="layer-tools">
-                          <button className="button secondary" aria-pressed={!!selectedLayer.flipX} onClick={() => layerChange(selectedLayer.id, {flipX: !selectedLayer.flipX})}><FlipHorizontal2 size={15}/> 가로 반전</button>
-                          <button className="button secondary" aria-pressed={!!selectedLayer.flipY} onClick={() => layerChange(selectedLayer.id, {flipY: !selectedLayer.flipY})}><FlipVertical2 size={15}/> 세로 반전</button>
-                        </div>
-                        <Range
-                          label="크롭 X"
-                          value={(selectedLayer.crop ?? legacyCrop).x}
-                          min={0}
-                          max={100}
-                          unit="%"
-                          onChange={(x) =>
-                            layerChange(selectedLayer.id, {
-                              crop: {
-                                ...(selectedLayer.crop ?? legacyCrop),
-                                x,
-                                fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover",
-                              },
-                            })
-                          }
-                          begin={begin}
-                          end={end}
-                        />
-                        <Range
-                          label="크롭 Y"
-                          value={(selectedLayer.crop ?? legacyCrop).y}
-                          min={0}
-                          max={100}
-                          unit="%"
-                          onChange={(y) =>
-                            layerChange(selectedLayer.id, {
-                              crop: {
-                                ...(selectedLayer.crop ?? legacyCrop),
-                                y,
-                                fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover",
-                              },
-                            })
-                          }
-                          begin={begin}
-                          end={end}
-                        />
-                        <Range
-                          label="크롭 확대"
-                          value={(selectedLayer.crop ?? legacyCrop).zoom}
-                          min={1}
-                          max={5}
-                          step={0.05}
-                          unit="×"
-                          onChange={(zoom) =>
-                            layerChange(selectedLayer.id, {
-                              crop: {
-                                ...(selectedLayer.crop ?? legacyCrop),
-                                zoom,
-                                fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover",
-                              },
-                            })
-                          }
-                          begin={begin}
-                          end={end}
-                        />
-                        <button
-                          className="button secondary full"
-                          onClick={() =>
-                            layerChange(selectedLayer.id, {
-                              crop: { x: 50, y: 50, zoom: 1, fit: selectedLayer.opinionRole==="photo"?(selectedLayer.crop?.fit??"cover"):selectedLayer.frame?.cutout ? "contain" : "cover" },
-                            })
-                          }
-                        >
-                          크롭 초기화
-                        </button>
-                      </Section>
-                    )}
-                    <Section title="레이어 순서">
-                      <div className="layer-order">
-                        <button
-                          className="button secondary"
-                          onClick={() =>
-                            mutate((d) =>
-                              cmd.reorderFloatingElement(
-                                d,
-                                slide.id,
-                                selectedLayer.id,
-                                1,
-                              ),
-                            )
-                          }
-                        >
-                          <ArrowUp size={16} /> 앞으로
-                        </button>
-                        <button
-                          className="button secondary"
-                          onClick={() =>
-                            mutate((d) =>
-                              cmd.reorderFloatingElement(
-                                d,
-                                slide.id,
-                                selectedLayer.id,
-                                -1,
-                              ),
-                            )
-                          }
-                        >
-                          <ArrowDown size={16} /> 뒤로
-                        </button>
-                      </div>
-                      <button
-                        className="button danger full"
-                        onClick={() => {
-                          mutate((d) =>
-                            selectedLayer.kind === "shape"
-                              ? cmd.removeShape(d, slide.id, selectedLayer.id)
-                              : cmd.removeFloatingElement(
-                                  d,
-                                  slide.id,
-                                  selectedLayer.id,
-                                ),
-                          );
-                          setSelection(null);
-        setRichSelection(null);
-                        }}
-                      >
-                        <Trash2 size={16} /> 레이어 삭제
-                      </button>
-                    </Section>
-                    </fieldset>
-                  </>
-                )}
               </>
             )}
           </div>
         </aside>
       </div>
-      <nav className="mobile-navigation" aria-label="모바일 편집 도구">
+      <nav className="mobile-navigation" aria-label="모바일 편집 도구" inert={!!cutoutTarget}>
         {([
           ["canvas", "캔버스", Maximize],
           ["slides", "슬라이드", Grid2X2],
@@ -2296,6 +2357,7 @@ export default function App() {
           </button>
         ))}
       </nav>
+      {cutoutTarget&&<CutoutStudio source={cutoutTarget.source} slideNumber={cutoutTarget.slideNumber} onClose={()=>setCutoutTarget(null)} onApply={addCutout}/>}
       {exportFile && <Modal title="파일 준비 완료" onClose={() => setExportFile(null)}>
         <p className="modal-desc">{exportFile.name} · 다운로드하거나 iPhone 공유 메뉴에서 저장하세요.</p>
         {exportFile.name.endsWith(".png") && <img className="export-preview" src={exportFile.url} alt="내보낸 슬라이드 미리보기" />}

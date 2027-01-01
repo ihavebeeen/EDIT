@@ -260,6 +260,17 @@ export const removeFloatingElement = (d: Draft, id: string, layerId: string) =>
     const target=s.floating.find(l=>l.id===layerId&&!l.locked);
     return {...(target?pauseOpinionLayout(s,target):s),floating:s.floating.filter(l=>l.id!==layerId||l.locked)};
   });
+/** Move a freeform layer to a precise stack position (0 = bottom). */
+export const moveFloatingElementTo=(d:Draft,id:string,layerId:string,position:number):Draft=>
+  change(d,id,s=>{
+    const from=s.floating.findIndex(l=>l.id===layerId);
+    if(from<0||s.floating[from].locked||s.floating[from].hidden||!Number.isFinite(position))return s;
+    const to=Math.max(0,Math.min(s.floating.length-1,Math.round(position)));
+    if(from===to)return s;
+    const floating=[...s.floating];
+    const [moved]=floating.splice(from,1);floating.splice(to,0,moved);
+    return {...s,floating};
+  });
 export const reorderFloatingElement = (
   d: Draft,
   id: string,

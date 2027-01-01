@@ -5,7 +5,7 @@ import { fontInfo, fontOptions, typePresets } from "../lib/textStyle";
 import { Range, Section } from "./Controls";
 import { AlignLeft, AlignCenter, AlignRight, Italic, Underline } from "lucide-react";
 
-export default function TextInspector({ title, value, onChange, begin, end, onReset, onStraighten, box }:{
+export default function TextInspector({ title, value, onChange, begin, end, onReset, onStraighten, box, hidePrimary }:{
   title: string;
   value: TextStyle;
   onChange: (patch: Partial<TextStyle>) => void;
@@ -14,6 +14,7 @@ export default function TextInspector({ title, value, onChange, begin, end, onRe
   onReset?: () => void;
   onStraighten?: () => void;
   box?: boolean;
+  hidePrimary?: boolean;
 }) {
   useEffect(()=>{void ensureFontStyles(value.fontFamily).catch(console.warn);},[value.fontFamily]);
   const font=fontInfo[value.fontFamily ?? "sans"]??fontInfo.sans;
@@ -21,7 +22,7 @@ export default function TextInspector({ title, value, onChange, begin, end, onRe
     <div className="type-preset-row" aria-label="타이포그래피 스타일">
       {typePresets.map(p=><button key={p.name} type="button" className="button secondary" onClick={()=>onChange(p.style)}>{p.name}</button>)}
     </div>
-    <label className="shape-direction-label">서체
+    {!hidePrimary&&<><label className="shape-direction-label">서체
       <select aria-label="서체" value={value.fontFamily ?? "sans"} onChange={e=>{
         const fontFamily=e.target.value as FontFamily, weights=fontInfo[fontFamily].weights;
         onChange({fontFamily,...(weights?{fontWeight:weights.reduce((best,w)=>Math.abs(w-value.fontWeight)<Math.abs(best-value.fontWeight)?w:best)}:{})});
@@ -33,6 +34,7 @@ export default function TextInspector({ title, value, onChange, begin, end, onRe
       <span>한 장면, 하나의 이야기</span><small>{font.use}</small>
     </div>
     <Range label="개별 글자 크기" value={value.fontSize} min={12} max={240} unit="px" onChange={fontSize=>onChange({fontSize})} begin={begin} end={end} />
+    </>}
     <label className="shape-direction-label">글자 굵기
       <select aria-label="글자 굵기" value={value.fontWeight} onChange={e=>onChange({fontWeight:Number(e.target.value)})}>
         {[...new Set([...(font.weights??[100,200,300,400,450,500,600,650,700,750,800,900]),value.fontWeight])].sort((a,b)=>a-b).map(n=><option key={n} value={n}>{n} {n===400?"Regular":n===700?"Bold":n===900?"Black":""}</option>)}
