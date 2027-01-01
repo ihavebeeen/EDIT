@@ -155,8 +155,8 @@ function blueArt(s:Slide,i:number){
     ground(s,royal,"#15376C","print");
     sheet(s,"오른쪽 찢은 아이보리 종이",[45,-4,61,104],paper,0,8,poly([[75,0],[100,0],[100,100],[0,100],[4,88],[0,75],[8,62],[2,56],[10,44],[12,31],[25,21],[39,15],[52,8]]));
     pattern(s,"하단 블루 스트라이프",[0,87,100,13],"#BBCBDD","#5379A7","stripe",95,{},blueInk);
-    photoFrame(s,"blue-sky","하늘 사진",[[34,74],[57,71],[61,88],[38,92]],white,20);
-    alphaPhoto(s,"blue-laptop","노트북 사진",[34,65,69,42],0);
+    photoFrame(s,"blue-sky","하늘 사진",[[10,68],[31,64],[36,82],[13,86]],white,20);
+    alphaPhoto(s,"blue-laptop","노트북 사진",[33,64,64,32],0);
     star(s,64,4,6,5);sparkle(s,59,10,3,3);
   }else{
     ground(s,royal);
@@ -188,7 +188,7 @@ function sageArt(s:Slide,i:number){
     sheet(s,"중앙 찢은 메모지",[6,19,90,58],paper,-1,4);
     tape(s,[37,17,21,5],"#CBBEA3",-7);
     photoFrame(s,"sage-leaves","나뭇잎 폴라로이드",[[61,0],[98,2],[95,26],[57,23]],white,25);
-    photoFrame(s,"sage-leaves","수국 폴라로이드",[[3,76],[28,72],[36,95],[0,100]],white,24);
+    photoFrame(s,"sage-hydrangea","수국 폴라로이드",[[3,76],[28,72],[36,95],[0,100]],white,24);
     line(s,"하트 낙서",[5,2,23,19],"#D9D0BC","M300 845C53 445 2 139 165 123S430 270 448 500C400 115 670 -20 694 207S490 712 300 845Q660 400 1000 718",5);
     line(s,"꼬리 낙서",[53,82,44,15],"#D9D0BC","M0 880C700 30 1100 40 870 498Q510 970 330 750",4);
   }else if(i===3){
@@ -230,7 +230,7 @@ function brandArt(s:Slide,i:number){
     art(s,"하트 입체 도형",[64,34,26,24],"#FFF6E4","M500 970C390 850 45 585 45 295C45 20 345 -80 500 170C655 -80 955 20 955 295C955 585 610 850 500 970Z",{gradient:"diagonal",shadow:15},"#F4C9A0",2,"#D4A478");
   }else if(i===3){
     ground(s,"#141212","#090909","print");
-    alphaPhoto(s,"brand-headphones","헤드폰 인물 사진",[28,8,108,96],0);
+    alphaPhoto(s,"brand-headphones","헤드폰 인물 사진",[14,8,102,96],0);
   }else if(i===4){
     ground(s,"#F6E8D6","#E6D6C1","print");ellipse(s,"오렌지 원형 포인트",[40,3,83,82],"#FF5900","#EB4600");
     alphaPhoto(s,"brand-statue","선글라스 조각상 사진",[39,9,91,94],0);
@@ -250,19 +250,19 @@ function nightArt(s:Slide,i:number){
     alphaPhoto(s,"night-headphones","헤드폰 인물 스티커",[45,43,61,61],5);
     bow(s,[79,0,17,14]);sparkle(s,5,3,4,4);sparkle(s,10,1,3,3);sparkle(s,89,37,5,4);
   }else if(i===2){
-    alphaPhoto(s,"night-camera","레트로 카메라 사진",[49,61,55,41],5);
-    alphaPhoto(s,"night-clock","앤틱 시계 사진",[78,-3,27,29],3);
+    alphaPhoto(s,"night-camera","레트로 카메라 사진",[49,61,50,36],5);
+    alphaPhoto(s,"night-clock","앤틱 시계 사진",[7,62,30,31],4);
     sparkle(s,90,35,5,5);sparkle(s,96,40,3,3);
   }else if(i===3){
-    alphaPhoto(s,"night-passport","여행 여권과 티켓 사진",[-4,60,48,44],5);
-    alphaPhoto(s,"blue-coffee","커피잔 사진",[29,77,39,30],5);
-    alphaPhoto(s,"night-camera","카메라 사진",[60,74,43,29],5);
+    alphaPhoto(s,"night-passport","여행 여권과 티켓 사진",[1,65,37,32],5,-8);
+    alphaPhoto(s,"blue-coffee","커피잔 사진",[32,77,30,21],5);
+    alphaPhoto(s,"night-camera","카메라 사진",[62,70,37,27],5,6);
     bow(s,[81,2,16,13]);sparkle(s,16,7,4,4);
   }else if(i===4){
     alphaPhoto(s,"night-croissant","크루아상과 접시 사진",[14,64,75,41],5);
     sparkle(s,90,6,5,5);sparkle(s,85,2,3,3);sparkle(s,9,78,5,5);
   }else{
-    alphaPhoto(s,"night-reader","책방 인물 사진",[-7,35,78,70],5);
+    alphaPhoto(s,"night-reader","책방 인물 사진",[-5,44,78,60],5);
     alphaPhoto(s,"night-books","빈티지 책 사진",[68,64,37,38],0);
     bow(s,[3,2,17,13]);sparkle(s,87,3,3,3);sparkle(s,94,5,5,5);
   }
@@ -271,11 +271,11 @@ function orangeArt(s:Slide,i:number){
   if(i===0){
     ground(s,"#F05C19","#D94908","print");
     [2,4,96,98].forEach((y,j)=>art(s,"크림 인쇄 띠 "+(j+1),[0,y,100,j%2===0?.8:1.3],cream));
-    alphaPhoto(s,"orange-pink","핑크 수트 패션 인물 사진",[29,27,75,71],0);
+    alphaPhoto(s,"orange-pink","핑크 수트 패션 인물 사진",[27,22,80,76],0);
   }else if(i===1){
     ground(s,"#F9E6C6","#F3D4AE","paper");
     ellipse(s,"외부 오렌지 원",[2,10,96,81],"#E7540F");ellipse(s,"크림 원 링",[10,17,80,67],"#F7E7CB");ellipse(s,"안쪽 베이지 원",[16,22,68,57],"#DDA678","#C77F4D");
-    alphaPhoto(s,"orange-heels","레드 하이힐 사진",[17,28,66,50],0);
+    alphaPhoto(s,"orange-shoes","레드 하이힐 사진",[18,32,64,39],0);
   }else if(i===2){
     ground(s,"#F0611B","#DB4408","print");
     alphaPhoto(s,"orange-sunglasses","선글라스 패션 인물 사진",[27,31,76,71],0);
@@ -286,9 +286,11 @@ function orangeArt(s:Slide,i:number){
     for(let j=0;j<5;j++)ellipse(s,"아래쪽 물결",[j*22-4,90,25,21],orange);
   }else if(i===4){
     ground(s,"#F7E6C8","#F2D6AE");
-    for(let j=0;j<5;j++){
-      art(s,"레트로 햇살 그래픽 "+(j+1),[45,-10,65,35],orange,"M1000 470Q400 0 40 100Q-80 190 10 380Q400 600 1000 470Z",texture("print",.28),orange,0,orange,-26+j*16);
-    }
+    ellipse(s,"빈티지 태양",[76,-11,49,37],orange,"#D64B09");
+    line(s,"햇살 수평선",[58,8,15,2],orange,"M0 500H1000",13);
+    line(s,"햇살 사선",[61,17,14,7],orange,"M0 1000L1000 0",12);
+    line(s,"햇살 사선",[72,24,8,9],orange,"M0 1000L1000 0",12);
+    line(s,"햇살 수직선",[87,26,2,7],orange,"M500 0V1000",12);
     alphaPhoto(s,"orange-suit","오렌지 수트 패션 인물 사진",[37,25,67,78],0);
   }else{
     ground(s,"#F4681D","#DC4507","print");
@@ -333,8 +335,8 @@ function holidayArt(s:Slide,i:number){
     alphaPhoto(s,"holiday-pine","소나무와 솔방울 사진",[-8,-7,78,25],0);
     holidayBow(s,[50,0,40,29],-7);
     bauble(s,[59,10,18,19]);
-    photoFrame(s,"holiday-skincare","클렌징 루틴 사진",[[67,29],[93,35],[87,56],[60,53]],white,23);
-    photoFrame(s,"holiday-skincare","세럼 루틴 사진",[[59,61],[91,56],[99,88],[67,92]],white,25);
+    photoFrame(s,"holiday-cleanser","클렌징 루틴 사진",[[67,29],[93,35],[87,56],[60,53]],white,23);
+    photoFrame(s,"holiday-serum","세럼 루틴 사진",[[59,61],[91,56],[99,88],[67,92]],white,25);
     alphaPhoto(s,"holiday-pine","솔잎과 오너먼트 사진",[-13,77,73,28],0);
   }else if(i===4){
     ground(s,wine,"#4B1018","fabric");
@@ -354,7 +356,8 @@ function holidayArt(s:Slide,i:number){
     for(let j=0;j<6;j++)line(s,"노트 줄",[48,42+j*4,42,.5],"#C7B497","M0 500H1000",2);
     clip(s,[77,0,9,15],8,"#D6B16F");
     goldStar(s,4,6,20,18);
-    alphaPhoto(s,"holiday-products","향수와 크림 제품 사진",[-8,35,58,54],0);
+    sheet(s,"제품 사진 뒤 크림 종이",[-3,43,46,39],"#F1E2C5",-8,4);
+    alphaPhoto(s,"holiday-products","향수와 크림 제품 사진",[-3,44,51,39],0);
     bauble(s,[18,84,28,21]);
     holidayBow(s,[63,73,43,26],18);
   }

@@ -18,7 +18,7 @@ export const newCutouts=[
   "blue-hydrangea","blue-laptop","sage-computer","sage-person","sage-flowers",
   "brand-bulb","brand-headphones","brand-statue","brand-laptop",
   "night-hand-coffee","night-headphones","night-camera","night-clock","night-passport","night-croissant","night-reader","night-books",
-  "orange-pink","orange-heels","orange-sunglasses","orange-suit",
+  "orange-pink","orange-heels","orange-shoes","orange-sunglasses","orange-suit",
   "holiday-pine","holiday-tree","holiday-gifts","holiday-products"
 ] as const;
 export const cutoutNames=[...legacyCutouts,...newCutouts] as const;
@@ -27,6 +27,7 @@ export const presetCutoutId=(name:CutoutName)=>"preset-cutout-"+(legacyCutouts.s
 export const standaloneNames=[
   "blue-sky","coast","blue-portrait","cafe-desk","sage-leaves","sage-bookshelf","sage-landscape",
   "holiday-interior","holiday-portrait","holiday-skincare","brand-office",
+  "sage-hydrangea","holiday-cleanser","holiday-serum",
 ] as const;
 export type StandaloneName=typeof standaloneNames[number];
 export const presetStandaloneId=(name:StandaloneName)=>"preset-standalone-v5-"+name;

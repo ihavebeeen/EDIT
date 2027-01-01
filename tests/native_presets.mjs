@@ -127,7 +127,7 @@ for(const preset of builtInPresets){
   assert.equal(newFrame.slides[0].floating.at(-1).id,"new-frame");
   assert.deepEqual(migrateDraft(JSON.parse(JSON.stringify(draft))),draft);
 }
-assert.equal(total,36);assert(frames>=45&&alphaFrames>=30&&masks===4&&vectors>=180);assert.equal(alphaVerified.size,cutoutNames.length);assert.equal(presetPhotoPath("unrelated"),undefined);assert.equal(presetPhotoPath("preset-photo-v2-blue-journal-7"),undefined);
+assert.equal(total,36);assert(frames>=45&&alphaFrames>=30&&masks===4&&vectors>=180);assert.equal(alphaVerified.size,cutoutNames.length-1);assert(!alphaVerified.has(presetCutoutId("orange-heels")));assert(presetPhotoPath(presetCutoutId("orange-heels")),"Retired source still resolves for existing drafts");assert.equal(presetPhotoPath("unrelated"),undefined);assert.equal(presetPhotoPath("preset-photo-v2-blue-journal-7"),undefined);
 const {fontInfo,typePresets,textCSS}=load(path.join(root,"src/lib/textStyle.ts"));
 assert.equal(Object.keys(fontInfo).length,10);
 assert.equal(typePresets.length,4);

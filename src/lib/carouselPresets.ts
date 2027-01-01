@@ -130,7 +130,7 @@ function boldBrand(){
     "Make a lasting impression.",
     "Turn attention\ninto action.",
     "A partner in your growth.",
-    "Let's grow together.",
+    "Let's grow\ntogether.",
   ];
   return pages("bold-brand",(s,i)=>{
     const dark=i%2===1,ink=dark?white:black;
@@ -168,14 +168,14 @@ function nightScrap(){
 function orangeEditorial(){
   return pages("orange-editorial",(s,i)=>{
     if(i===0){
-      text(s,[63,118,950,315],"HAPPY\nHOURS",194,cream,POSTER);
+      text(s,[63,100,950,375],"HAPPY\nHOURS",218,cream,POSTER);
       text(s,[70,490,440,85],"START BEFORE YOU\nFEEL READY.",29,cream,LABEL);
     }else if(i===1){
       text(s,[62,25,956,92],"STEP INTO YOUR POWER",56,orange,{...POSTER,...CENTER});
       text(s,[80,1240,920,80],"A LITTLE COURAGE GOES A LONG WAY.",42,orange,{...POSTER,...CENTER});
     }else if(i===2){
-      text(s,[63,109,850,321],"ABOUT\nME",192,cream,POSTER);
-      text(s,[66,455,440,127],"A creative life\non my own terms.",39,cream,SIGN);
+      text(s,[63,92,850,396],"ABOUT\nME",222,cream,POSTER);
+      text(s,[66,510,440,115],"A creative life\non my own terms.",39,cream,SIGN);
     }else if(i===3){
       text(s,[145,255,790,586],"THE FUTURE\nBELONGS TO\nTHOSE WHO\nDECIDE TO\nSTART NOW.",108,orange,{...POSTER,...CENTER});
       text(s,[190,902,700,74],"JUST BEGIN.",45,orange,{...LABEL,...CENTER});

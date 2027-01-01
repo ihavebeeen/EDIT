@@ -128,7 +128,7 @@ remain intact; use the same theme's page replacement to adopt the new design.
 
 All six built-in themes (36 pages) now use independent clean photographic
 sources, true alpha cutouts, or native artwork. The five v4 cutouts are retained
-and 25 new transparent PNG subjects plus 11 standalone JPG photographs are
+and 26 new transparent PNG subjects (one retained for compatibility after review) plus 14 standalone JPG photographs are
 bundled under `public/presets/v5/`. The v3 Night Scrapbook scenes remain valid.
 No newly created native slide references a v2 precomposited JPEG.
 
@@ -161,9 +161,20 @@ ratio rather than distorting the picture in its placement box. Replacing a
 cutout with an opaque JPEG does not automatically remove its background;
 use transparent PNG/WebP. Existing drafts continue resolving v2/v3/v4 IDs.
 
-Native model regression: 36 pages, 90 editable text elements, 287 editable
-shapes including 274 vector layers, 71 independent photo layers including
+Native model regression: 36 pages, 90 editable text elements, 288 editable
+shapes including 275 vector layers, 71 independent photo layers including
 40 actual transparent cutouts, 4 intentional photo apertures. Tests decode
 every distinct cutout's PNG alpha and prohibit legacy composite-backed photo
 layers for new designs. In addition, geometry, editing, ratio conversion,
 duplication, insertion, replacement and migration remain covered.
+
+### Live gallery visual review and correction pass
+
+All 36 cards were opened and inspected theme by theme in the deployed
+Design-tick gallery, after photo loading. Follow-up adjustments address
+the Blue Journal laptop crop and sky card, Sage Story duplicate foliage
+photo, Bold Brand portrait positioning and caption, Night Scrapbook
+title/clock collision and cropped travel stickers or reader caption, Orange
+Editorial typographic scale, shoe silhouette and sunburst artwork, and
+Holiday Luxe repeated skincare frames and product backing. The original
+leg/shoe cutout remains resolvable for drafts created before this pass.
