@@ -2097,3 +2097,20 @@ html { -webkit-text-size-adjust: 100%; }
 .template-photo-replace { margin-bottom: 8px; position:relative; cursor:pointer; }
 .template-photo-replace input { position:absolute;inset:0; width:100%;height:100%;opacity:0;cursor:pointer; }
 @media(max-width:650px) { .template-grid { grid-template-columns:1fr; } }
+
+/* Private, authenticated asset download. */
+.cloud-panel { display:flex; flex-direction:column; gap:var(--space-3); }
+.cloud-summary { display:flex; align-items:center; gap:var(--space-3); border:1px solid var(--line); border-radius:var(--radius); padding:var(--space-4); color:var(--brand); }
+.cloud-summary strong { font-size:var(--text-lg); }
+.cloud-summary p { margin:var(--space-1) 0 0; color:var(--muted); font-size:var(--text-sm); }
+.cloud-steps { display:flex; flex-direction:column; gap:var(--space-2); padding-left:var(--space-5); margin:0; font-size:var(--text-sm); line-height:1.5; }
+.cloud-steps a { color:var(--brand); font-weight:700; }
+.cloud-steps a svg { vertical-align:middle; }
+.cloud-form { display:grid; gap:var(--space-2); }
+.cloud-form label { font-size:var(--text-sm); font-weight:650; }
+.cloud-form input { width:100%; padding:var(--space-3); border:1px solid var(--line); border-radius:var(--radius); font:inherit; font-size:var(--mobile-input-size); }
+.cloud-error { margin:0; color:var(--danger); font-size:var(--text-sm); }
+.cloud-security { display:flex; align-items:flex-start; gap:var(--space-2); color:var(--muted); font-size:var(--text-xs); margin:0; line-height:1.5; }
+.cloud-security svg { flex:none; margin-top:2px; }
+.cloud-assets-button { margin:var(--space-2) var(--space-3) 0; flex-shrink:0; }
+@media(max-width:420px){.header-actions>.icon-button{width:30px;flex-shrink:0;padding:0;}}

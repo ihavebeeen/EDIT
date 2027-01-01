@@ -18,7 +18,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CloudOff,
+  CloudOff, CloudDownload,
   Copy,
   Download,
   FileText,
@@ -73,6 +73,8 @@ import PhotoThumbnail from "./components/PhotoThumbnail";
 import { sameJson } from "./lib/jsonEqual";
 import AssetLibrary, { ShapeLibrary } from "./components/AssetLibrary";
 import TemplateLibrary from "./components/TemplateLibrary";
+import PrivateCloudPanel from "./components/PrivateCloudPanel";
+import { downloadPrivatePack, localPrivatePackReady } from "./lib/privateCloud";
 import { loadPenpotTemplate, importPenpotTemplates, type TemplateInfo } from "./lib/penpotTemplates";
 import TextInspector from "./components/TextInspector";
 import RichTextInspector from "./components/RichTextInspector";
@@ -197,9 +199,10 @@ export default function App() {
     [catalog, setCatalog] = useState<AssetCatalog>({ version: 1, assets: [] }),
     [assetStatus, setAssetStatus] = useState(""),
     [templateRevision, setTemplateRevision] = useState(0),
+    [privateCloudReady, setPrivateCloudReady] = useState(false),
     [canvasOver, setCanvasOver] = useState(false),
     [storageBlocked, setStorageBlocked] = useState(false),
-    [modal, setModal] = useState<"script" | "drafts" | "export" | "ai" | "templates" | null>(null),
+    [modal, setModal] = useState<"script" | "drafts" | "export" | "ai" | "templates" | "cloud" | null>(()=>new URLSearchParams(window.location.search).get("connect")==="1" ? "cloud" : null),
     [script, setScript] = useState(""),
     [draftList, setDraftList] = useState<Draft[]>([]),
     [exportScale, setExportScale] = useState<1 | 2>(1),
@@ -341,6 +344,8 @@ export default function App() {
   }
   useEffect(() => {
     active.current = true;
+    const initialUrl=new URL(window.location.href);
+    if(initialUrl.searchParams.get("connect")==="1") { initialUrl.searchParams.delete("connect");window.history.replaceState(null,"",initialUrl.href); }
     const blocked = () => setStorageBlocked(true);
     window.addEventListener("carousel-storage-blocked", blocked);
     (async () => {
@@ -535,16 +540,23 @@ export default function App() {
     catalogRef.current = next;
     setCatalog(next);
   }
+  useEffect(() => {
+    let live=true;
+    localPrivatePackReady(catalog).then(ready=>{if(live)setPrivateCloudReady(ready);}).catch(()=>{});
+    return()=>{live=false;};
+  }, [catalog, templateRevision]);
   async function registerAssets(
     files: File[],
     mode: ImportMode,
     place = false,
     at?: Point,
+    strict = false,
   ) {
     const current = draftRef.current,
       slideId = slide?.id;
-    if (!files.length || !current || !slideId) return;
+    if (!files.length || !current || !slideId) { if(strict)throw Error("작업실 준비 중입니다. 다시 시도해 주세요."); return; }
     if (importing.current) {
+      if(strict)throw Error("기존 에셋 등록이 끝난 뒤 연결해 주세요.");
       toast("에셋을 등록하는 중입니다. 잠시 후 다시 시도하세요.");
       return;
     }
@@ -569,6 +581,7 @@ export default function App() {
           failed++;
         }
       }
+      if (strict && (failed || !payloads.length || !installedTemplates)) throw Error("개인 팩 일부를 등록하지 못했습니다. 다시 시도해 주세요.");
       if (!payloads.length) {
         toast(installedTemplates ? installedTemplates+"개 Penpot 템플릿 등록 완료" : "등록 가능한 이미지가 없습니다. 기존 목록은 유지됩니다.");
         return;
@@ -623,6 +636,7 @@ export default function App() {
           (failed ? " · " + failed + "개 제외" : ""),
       );
     } catch (e) {
+      if(strict)throw e;
       console.error(e);
       toast(
         "에셋 등록 실패: " +
@@ -631,6 +645,30 @@ export default function App() {
     } finally {
       importing.current = false;
       setBusy("");
+    }
+  }
+  async function connectPrivateCloud(token:string) {
+    if(importing.current || busy)throw Error("다른 등록 작업이 끝날 때까지 기다려 주세요.");
+    const captured=draftRef.current;
+    if(!captured)throw Error("작업실 준비 중입니다.");
+    const controller=new AbortController();
+    const timeout=window.setTimeout(()=>controller.abort(),120_000);
+    importing.current=true;
+    setBusy("개인 비공개 팩 연결 중");
+    try {
+      const {file,manifest}=await downloadPrivatePack(token,setBusy,controller.signal);
+      importing.current=false;
+      await registerAssets([file],"append",false,undefined,true);
+      const complete=await localPrivatePackReady(catalogRef.current);
+      if(!complete)throw Error("등록 수량을 확인하지 못했습니다. 다시 동기화해 주세요.");
+      setPrivateCloudReady(true);
+      toast(manifest.assets+"개 에셋 · "+manifest.templates+"개 템플릿 자동 등록 완료");
+    } catch(e) {
+      if(controller.signal.aborted)throw Error("연결 시간이 초과되었습니다. 다시 시도해 주세요.");
+      throw e;
+    } finally {
+      window.clearTimeout(timeout);controller.abort();token="";
+      importing.current=false;setBusy("");
     }
   }
   async function placeLibraryAsset(asset: AssetMeta, at?: Point) {
@@ -1149,7 +1187,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v2.1</small>
+            <small>개인 캐러셀 작업실 · v2.2</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1178,6 +1216,7 @@ export default function App() {
         </span>
         <div className="top-spacer" />
         <div className="header-actions">
+        <IconButton title={privateCloudReady?"개인 에셋 등록 완료":"개인 에셋 동기화 설정"} onClick={()=>setModal("cloud")} active={privateCloudReady}><CloudDownload size={19}/></IconButton>
         <div className="history-tools">
           <IconButton
             title="실행 취소 (Ctrl+Z)"
@@ -1322,6 +1361,7 @@ export default function App() {
                 ))}
               </div>
               <div className="left-bottom">
+                {!privateCloudReady&&<button className="button primary full template-open" onClick={()=>setModal("cloud")}><CloudDownload size={16}/> 개인 에셋 자동 연결</button>}
                 <button className="button secondary full template-open" onClick={()=>setModal("templates")}><LayoutTemplate size={17}/> Penpot 템플릿</button>
                 <button className="button add-slide" onClick={createSlide}>
                   <Plus size={17} /> 슬라이드 추가
@@ -1353,6 +1393,7 @@ export default function App() {
               {mediaTab === "assets" ? (
                 <>
                   {assetStatus && <p className="asset-status">{assetStatus}</p>}
+                  {!privateCloudReady&&<button className="button secondary cloud-assets-button" onClick={()=>setModal("cloud")}><CloudDownload size={16}/> 개인 에셋 자동 연결</button>}
                   <AssetLibrary
                     assets={catalog.assets}
                     onImport={(files, mode) => registerAssets(files, mode)}
@@ -2169,9 +2210,12 @@ export default function App() {
           </div>
         </Modal>
       )}
+      {modal === "cloud" && <Modal title="개인 에셋 동기화" onClose={closeModal}>
+        <PrivateCloudPanel ready={privateCloudReady} busy={!!busy} onConnect={connectPrivateCloud} onTemplates={()=>setModal("templates")}/>
+      </Modal>}
       {modal === "templates" && (
         <Modal title="Penpot 디자인 템플릿" onClose={closeModal} wide>
-          <TemplateLibrary onOpen={openPenpotDesign} availableIds={new Set(catalog.assets.map(a=>a.id))} revision={templateRevision} onImport={files=>registerAssets(files,"append")}/>
+          <TemplateLibrary onOpen={openPenpotDesign} availableIds={new Set(catalog.assets.map(a=>a.id))} revision={templateRevision} onImport={files=>registerAssets(files,"append")} cloudReady={privateCloudReady} onCloud={()=>setModal("cloud")}/>
         </Modal>
       )}
       {modal === "drafts" && (

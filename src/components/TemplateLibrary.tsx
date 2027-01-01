@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { LayoutTemplate, ChevronRight, Upload } from "lucide-react";
+import { LayoutTemplate, ChevronRight, Upload, CloudDownload } from "lucide-react";
 import { listPenpotTemplates, type TemplateInfo } from "../lib/penpotTemplates";
 
-export default function TemplateLibrary({onOpen,availableIds,onImport,revision}:{
-  onOpen:(info:TemplateInfo)=>Promise<void>;availableIds:Set<string>;onImport:(files:File[])=>Promise<void>;revision:number
+export default function TemplateLibrary({onOpen,availableIds,onImport,revision,cloudReady,onCloud}:{
+  onOpen:(info:TemplateInfo)=>Promise<void>;availableIds:Set<string>;onImport:(files:File[])=>Promise<void>;revision:number; cloudReady:boolean;onCloud:()=>void
 }) {
   const [templates,setTemplates]=useState<TemplateInfo[]>([]);
   const [error,setError]=useState("");
@@ -18,7 +18,8 @@ export default function TemplateLibrary({onOpen,availableIds,onImport,revision}:
   const imported=[...availableIds].filter(id=>id.startsWith("penpot-img-")).length;
   return <div className="template-library">
     <p className="modal-desc">개인 Penpot 팩에 저장된 실제 디자인을 새 편집 가능한 초안으로 엽니다. 현재 작업은 그대로 남습니다.</p>
-    <label className="button primary full template-photo-replace"><Upload size={17}/> 개인 Penpot 팩 가져오기
+    <button className="button primary full template-open" onClick={onCloud}><CloudDownload size={17}/>{cloudReady?"개인 에셋 동기화 관리":"개인 에셋 자동 연결"}</button>
+    <label className="button secondary full template-photo-replace"><Upload size={17}/> 개인 Penpot 팩 가져오기
       <input type="file" aria-label="개인 Penpot 팩 가져오기" accept=".zip" onChange={e=>{
         const files=Array.from(e.target.files??[]);e.target.value="";if(files.length)void onImport(files);
       }}/>

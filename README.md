@@ -1,4 +1,4 @@
-# Carousel Studio v2.1 — 인스타그램 캐러셀 편집기
+# Carousel Studio v2.2 — 인스타그램 캐러셀 편집기
 
 데스크톱 Chrome 최신 버전 및 iPhone Safari용 개인 로컬 캐러셀 편집기입니다. React + TypeScript + Vite 기반이며 서버, 로그인, 원격 데이터베이스가 필요하지 않습니다. 폰트와 런타임도 빌드 시 앱 내부에 번들됩니다.
 
@@ -210,3 +210,13 @@ npm --prefix mcp start
 - 개인 이미지 ZIP에는 `carousel-penpot-assets.json` 매니페스트로 원본 미디어 ID를 기록할 수 있습니다. 미디어 → 에셋 → **팩 추가**로 불러오면 기존 디자인의 이미지 자리와 자동 연결되고 이후 새로고침에도 유지됩니다. PNG/JPEG/WebP/SVG 일반 ZIP도 종전 방식으로 등록됩니다. 이미지를 교체하려면 이미지 레이어 선택 → 속성의 **사진 바꾸기**를 사용합니다.
 - 사용자 개인 팩의 Penpot 원본 디자인 데이터, 그래픽 및 일러스트·사진 파일은 공개 GitHub에 배포하지 않습니다. 템플릿 데이터, 벡터와 원본 이미지 모두 별도 서버 없이 기존 IndexedDB로 가져옵니다. 개인 소장 파일을 브라우저로 직접 불러오는 구조로 유지하며, 원본이 없으면 이미지 자리에 안내가 표시됩니다. 이라스토야 [공식 이용 규정](https://www.irasutoya.com/p/terms.html) 및 [FAQ](https://www.irasutoya.com/p/faq.html)를 참고하세요.
 - 테스트: `python tests/penpot_templates.py` (실제 템플릿 목록/좌표/문구, 원본 그래픽 분류, 개인 ID 이미지 연결, PNG 추출 및 지속 저장).
+
+## v2.2 — 비공개 개인 에셋 연결
+
+- 공개 GitHub Pages는 그대로 유지하고, 개인 에셋은 전용 **Private** 저장소 `ihavebeeen/EDIT-assets`에만 보관합니다.
+- 새 브라우저에서 상단 클라우드 아이콘 또는 슬라이드/미디어의 **개인 에셋 자동 연결**을 선택하세요. GitHub의 fine-grained personal access token을 생성할 때 해당 저장소만 선택하고 **Contents: Read-only** 권한만 부여합니다. 토큰은 편집기의 입력란에만 붙여넣습니다.
+- 인증 직후 브라우저가 비공개 GitHub API에서 팩을 가져와 SHA-256을 검사하고 기존 IndexedDB의 에셋·템플릿 등록 기능으로 자동 저장합니다. 직접 ZIP 파일을 다운로드하거나 파일 선택할 필요가 없습니다.
+- 팩을 완전히 등록한 브라우저는 새로고침 후에도 바로 사용할 수 있습니다. 토큰은 저장하지 않으며, 다른 PC/아이폰 또는 사이트 데이터를 삭제한 브라우저에서만 최초 인증이 필요합니다.
+- 수동 ZIP 가져오기도 그대로 유지됩니다. 새 팩을 다시 동기화하려면 읽기 전용 토큰을 다시 입력합니다.
+- 초안은 기존 정책대로 브라우저별 로컬 저장입니다. 원격 초안 쓰기/공유는 포함하지 않습니다. GitHub API를 통해 비공개 팩을 읽기만 하므로 새로운 백엔드 서버는 불필요합니다.
+- 검증: `node tests/private_cloud.mjs` (모의 비공개 GitHub API, 불변 커밋 고정, SHA-256, 인증 실패, 공개 저장소 거부, 로컬 캐시 확인). 선택적으로 `PRIVATE_PACK_PATH=/path/to/private.zip` 환경변수를 지정하여 실제 팩의 바이트 재조립을 검증합니다.

@@ -49,3 +49,7 @@ Set `BASELINE_URL` / `CANDIDATE_URL` if needed. Run sequentially without concurr
 ## v2.1 Penpot template regression
 
 `python tests/penpot_templates.py` opens a source Penpot deck, checks native text and source coordinates, verifies both new graphic categories, imports a synthetic matching private pack, verifies original image-slot rehydration and PNG pixels, and reloads to check persistence. No test fixture includes a third-party private image.
+
+## v2.2 private cloud asset import
+
+`node tests/private_cloud.mjs` tests the read-only GitHub client using mock responses. Optional `PRIVATE_PACK_PATH` validates reassembly of the entire actual ZIP without publishing private fixtures. It checks repo privacy, commit pinning, chunk/full SHA-256, authorization errors, corrupt data and offline cache readiness. A real GitHub authentication test requires a user-owned fine-grained Contents: read-only token.
