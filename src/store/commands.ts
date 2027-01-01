@@ -7,6 +7,7 @@ import {
   type Slide,
   type Layout,
   type Field,
+  type FieldBox,
   type Point,
   type SlideStyle,
   type FloatingElement,
@@ -115,7 +116,22 @@ export const resetSlideStyle = (d: Draft, id: string) =>
     offsets: blankSlide().offsets,
     fieldStyles: {},
     fieldMarks: {},
+    fieldBoxes: {},
   }));
+export const setFieldBox=(d:Draft,id:string,field:Field,patch:FieldBox|null):Draft=>
+  change(d,id,s=>{
+    const boxes={...s.fieldBoxes};
+    if(patch===null){delete boxes[field];}
+    else{
+      const box={...boxes[field]};
+      for(const k of ["width","height"] as const)if(k in patch){
+        const value=patch[k];if(value===undefined)delete box[k];
+        else if(Number.isFinite(value))box[k]=Math.max(20,Math.min(2880,rounded(value)));
+      }
+      boxes[field]=box;
+    }
+    return {...s,fieldBoxes:boxes};
+  });
 export const setElementOffset = (
   d: Draft,
   id: string,
