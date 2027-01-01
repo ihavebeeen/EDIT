@@ -26,7 +26,7 @@ function patch<T>(v: unknown, rules: Record<string, Validator>, name: string): T
 }
 const contentRules=Object.fromEntries(fields.map(k=>[k,str as Validator]));
 const styleRules={titleSize:n(12,240),bodySize:n(8,160),letterSpacing:n(-12,24),lineHeight:n(.8,3),paddingX:n(0,500),paddingY:n(0,650),align:e(aligns),accent:color,background:color,color};
-const textRules={fontFamily:e(fontFamilies),fontSize:n(12,240),fontWeight:i(100,900),color,align:e(aligns),letterSpacing:n(-12,24),lineHeight:n(.8,3),italic:bool,underline:bool};
+const textRules={fontFamily:e(fontFamilies),verticalAlign:e(["top","center","bottom"]),wrap:e(["natural","balanced"]),fontSize:n(12,240),fontWeight:i(100,900),color,align:e(aligns),letterSpacing:n(-12,24),lineHeight:n(.8,3),italic:bool,underline:bool};
 const geometryRules={x:i(-2160,2160),y:i(-2880,2880),width:i(20,2160),height:i(20,2880),rotation:i(-360,360),opacity:n(0,1),flipX:bool,flipY:bool,crop:(v:unknown)=>patch(v,{x:n(0,100),y:n(0,100),zoom:n(1,5),fit:e(["cover","fill"] as const)},"crop")};
 const shapeRules={text:str,fontSize:n(12,200),fill:color,textColor:color,stroke:color,strokeWidth:n(0,50),radius:n(0,250),tailDirection:e(tails),tailLength:n(0,500)};
 const flagsRules={locked:bool,hidden:bool,lockAspect:bool};
@@ -49,7 +49,7 @@ set_flags: slide, layer, flags; delete_layer / duplicate_layer: slide, layer; al
 set_photo: slide, assetId (사진 슬롯 사용; null로 제거), crop? (x,y,zoom,flipX,flipY)
 auto_match: 추가 인자 없음. rename_draft: name.
 content: title/subtitle/body/keyword. slide style: titleSize,bodySize,letterSpacing,lineHeight,paddingX,paddingY,align,accent,background,color.
-text style: fontFamily (sans/serif/display/mono/rounded/script),fontSize,fontWeight,color,align,letterSpacing,lineHeight,italic,underline. geometry: x,y,width,height,rotation,opacity,flipX,flipY,crop (이미지 전용). shape: text,fontSize,fill,textColor,stroke,strokeWidth,radius,tailDirection,tailLength. 색상은 #RRGGBB. 좌표는 원본 px. flags: locked,hidden,lockAspect.
+text style: fontFamily (sans=프리텐다드/noto-sans=Noto Sans KR/serif=Noto Serif KR/script=고운바탕/gowun-dodum=고운돋움/display=검은고딕/rounded=주아/mono=IBM Plex Mono),verticalAlign(top/center/bottom),wrap(natural/balanced),fontSize,fontWeight,color,align,letterSpacing,lineHeight,italic,underline. geometry: x,y,width,height,rotation,opacity,flipX,flipY,crop (이미지 전용). shape: text,fontSize,fill,textColor,stroke,strokeWidth,radius,tailDirection,tailLength. 색상은 #RRGGBB. 좌표는 원본 px. flags: locked,hidden,lockAspect.
 layout: ${layouts.join(", ")}. kind: ${shapeKinds.join(", ")}. align target: ${alignTargets.join(", ")}.`;
 export type PlanPreview = { next: Draft; summaries: string[]; affectedSlideId: string; assetIds: string[] };
 function slideOf(d:Draft, ref:unknown):Slide {

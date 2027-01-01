@@ -1,3 +1,4 @@
+import { ensureSlideFonts } from "./fontLoader";
 import { snapdom } from "@zumer/snapdom";
 import JSZip from "jszip";
 import { createRoot } from "react-dom/client";
@@ -53,6 +54,7 @@ export async function captureSlide(
   const key = captureKey(slide, height, scale, urls);
   const hit = lookup(slide, key);
   if (hit) { await document.fonts.ready; return hit; }
+  await ensureSlideFonts(slide);
   const host = document.createElement("div");
   host.className = "export-host";
   document.body.appendChild(host);

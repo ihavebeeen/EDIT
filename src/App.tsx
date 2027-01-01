@@ -1236,7 +1236,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v2.4</small>
+            <small>개인 캐러셀 작업실 · v2.5</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -2053,7 +2053,8 @@ export default function App() {
                         </p>}
                         <p className="layer-control-note">캔버스에서 더블클릭해 직접 편집하거나 박스를 조절하세요.</p>
                       </Section>
-                      <TextInspector title="텍스트 스타일" value={selectedLayer.textStyle} begin={begin} end={end}
+                      <TextInspector title="텍스트 스타일" value={selectedLayer.textStyle} begin={begin} end={end} box
+                        onStraighten={()=>mutate(d=>cmd.updateTextLayer(cmd.updateFloatingElement(d,slide.id,selectedLayer.id,{rotation:0}),slide.id,selectedLayer.id,undefined,{italic:false}))}
                         onChange={patch=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,patch))}/>
                     </> : selectedLayer.kind === "shape" ? (
                       <ShapeInspector

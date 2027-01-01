@@ -18,7 +18,7 @@ function load(file){
 }
 const {builtInPresets,makePresetDraft}=load(path.join(root,"src/lib/carouselPresets.ts"));
 const cmd=load(path.join(root,"src/store/commands.ts"));
-const {isImageLayer,migrateDraft,blankSlide}=load(path.join(root,"src/types/schema.ts"));
+const {isImageLayer,migrateDraft,blankSlide,fontFamilies}=load(path.join(root,"src/types/schema.ts"));
 assert.equal(builtInPresets.length,6);
 const ids=new Set();
 let total=0,frames=0,shapes=0,texts=0;
@@ -39,7 +39,7 @@ for(const preset of builtInPresets){
     for(const layer of slide.floating){
       assert(layer.width>0&&layer.height>0);
       assert([layer.x,layer.y,layer.width,layer.height,layer.opacity,layer.rotation].every(Number.isFinite));
-      if(layer.kind==="text"){texts++; assert(layer.autoFit); assert(layer.text.length);}
+      if(layer.kind==="text"){texts++; assert(layer.autoFit); assert(layer.text.length);assert.equal(layer.rotation,0);assert.equal(layer.textStyle.italic,false);assert(fontFamilies.includes(layer.textStyle.fontFamily));assert(layer.textStyle.lineHeight>=1.13);}
       else if(layer.kind==="shape"){shapes++;assert(layer.shape.kind);}
       else {frames++;assert.equal(layer.assetId,"");assert(layer.frame);}
     }
@@ -74,6 +74,29 @@ for(const preset of builtInPresets){
   assert.deepEqual(migrateDraft(JSON.parse(JSON.stringify(draft))),draft);
 }
 assert.equal(total,30);
+const {fontInfo,typePresets,textCSS}=load(path.join(root,"src/lib/textStyle.ts"));
+assert.equal(Object.keys(fontInfo).length,8);
+assert.equal(typePresets.length,4);
+assert.equal(textCSS({fontFamily:"serif"}).fontFamily,"var(--font-noto-serif)");
+assert.equal(textCSS({wrap:"natural",verticalAlign:"center"}).alignContent,"safe center");
+assert.equal(textCSS({wrap:"natural"}).textWrap,"wrap");
+const {refinePenpotTypography}=load(path.join(root,"src/lib/templateTypography.ts"));
+let refinedSlides=0;
+for(const file of fs.readdirSync(path.join(root,"public/templates/decks"))){
+  const deck=JSON.parse(fs.readFileSync(path.join(root,"public/templates/decks",file),"utf8"));
+  for(const {slide} of deck.slides){
+    const refined=refinePenpotTypography(slide,deck.category);refinedSlides++;
+    assert.equal(refined.layout,"freeform");assert.equal(refined.floating.length,slide.floating.length);
+    for(let i=0;i<slide.floating.length;i++){
+      const old=slide.floating[i],next=refined.floating[i];
+      if(old.kind!=="text")assert.deepEqual(old,next);
+      else {for(const k of ["id","x","y","width","height","opacity"])assert.equal(old[k],next[k]);assert.equal(next.rotation,0);assert.equal(next.textStyle.italic,false);assert(next.autoFit);assert(fontFamilies.includes(next.textStyle.fontFamily));}
+    }
+  }
+}
+assert.equal(refinedSlides,99);
+console.log("Typography: eight named self-hosted family mappings, four type styles, 99 aligned Penpot templates; geometry and original photo slots unchanged.");
+
 assert.equal(blankSlide("freeform").content.body,"");
 assert.notEqual(blankSlide().content.body,"");
 console.log(`OK: ${builtInPresets.length} presets, ${total} slides, ${texts} editable text layers, ${shapes} editable shapes, ${frames} replaceable photo frames; editing, copy, geometry, ratio and round-trip verified.`);

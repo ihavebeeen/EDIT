@@ -22,6 +22,7 @@ import type {
 } from "../types/schema";
 import ShapeGraphic from "./ShapeGraphic";
 import { textRuns, rebaseMarks } from "../lib/richText";
+import { ensureFontStyles } from "../lib/fontLoader";
 import { textCSS } from "../lib/textStyle";
 import { legacyCrop } from "../types/schema";
 import { Move, ImagePlus } from "lucide-react";
@@ -148,6 +149,7 @@ function TextField({
 }) {
   const editable = interactive && !!handlers;
   const { ref, composing } = useTextPaint(text, marks, editable);
+  useEffect(()=>{void ensureFontStyles(typography?.fontFamily).catch(console.warn);},[typography?.fontFamily]);
   const remember = () => {
     const range = ref.current && selectedRange(ref.current);
     if (range) handlers?.textRange({ kind: "field", id: field }, range);
@@ -193,6 +195,7 @@ function TextField({
       <div
         ref={ref}
         className="field-text"
+        style={{textWrap:typography?.wrap==="natural"?"wrap":typography?.wrap==="balanced"?"balance":undefined}}
         contentEditable={editable ? editableMode : false}
         suppressContentEditableWarning
         spellCheck={false}
@@ -268,8 +271,14 @@ function FreeText({ layer, interactive, selected, handlers }: {
       if (interactive && selected) report.current?.(layer.id, size, overflow);
     };
     measure();
-    // Fonts can finish loading after the first DOM measurement.
-    void document.fonts.ready.then(measure);
+    // Load the selected family before the final fit, not the fallback metrics.
+    void ensureFontStyles(layer.textStyle.fontFamily).then(async()=>{
+      const el=ref.current;if(!el||cancelled)return;
+      const css=getComputedStyle(el);
+      await document.fonts.load(css.fontWeight+" "+css.fontSize+" "+css.fontFamily,layer.text||"한글");
+      await document.fonts.ready;
+      measure();
+    }).catch(console.warn);
     return () => { cancelled = true; };
   }, [layer.text, layer.marks, layer.width, layer.height, layer.textStyle, layer.autoFit, editable, selected, interactive, layer.id]);
   useEffect(() => { if (editable) ref.current?.focus(); }, [editable]);

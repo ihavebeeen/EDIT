@@ -1,3 +1,4 @@
+import { refinePenpotTypography } from "./templateTypography";
 import type { Draft, Media, Slide } from "../types/schema";
 import { newDraft, uid } from "../types/schema";
 import { getBlob, saveBlob } from "./db";
@@ -85,9 +86,10 @@ export async function loadPenpotTemplate(info: TemplateInfo): Promise<Draft> {
   }
   validateDeck(deck,info);
   const draft=newDraft(deck.name);
-  return { ...draft, slides:deck.slides.map(({slide})=>({
-    ...slide,id:uid(),floating:slide.floating.map(l=>({...l,id:uid()})),
-  })),media:deck.media };
+  return { ...draft, slides:deck.slides.map(({slide})=>{
+    const refined=builtin?refinePenpotTypography(slide,deck.category):slide;
+    return {...refined,id:uid(),floating:refined.floating.map(l=>({...l,id:uid()}))};
+  }),media:deck.media };
 }
 export async function importPenpotTemplates(files:File[],progress?:(status:string)=>void):Promise<number> {
   let installed=0;

@@ -89,10 +89,13 @@ export type ShapeLayer = LayerGeometry & {
   assetId?: never;
   crop?: never;
 };
-export const fontFamilies = ["sans", "serif", "display", "mono", "rounded", "script"] as const;
+export const fontFamilies = ["sans", "serif", "display", "mono", "rounded", "script", "noto-sans", "gowun-dodum"] as const;
 export type FontFamily = (typeof fontFamilies)[number];
 export type TextStyle = {
   fontFamily?: FontFamily;
+  /** Logical alignment within a free text box; absent = top. */
+  verticalAlign?: "top" | "center" | "bottom";
+  wrap?: "natural" | "balanced";
   fontSize: number;
   fontWeight: number;
   color: string;

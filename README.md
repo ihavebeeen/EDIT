@@ -230,3 +230,11 @@ npm --prefix mcp start
 - 새 템플릿 편집에서 빈 사진 자리를 클릭한 후 **사진 바꾸기**로 원하는 사진을 넣으세요. GitHub Pages 공개 빌드에는 원본 사진·비공개 에셋 ZIP·토큰이 포함되지 않습니다.
 - `node tests/builtin_templates.mjs`는 템플릿 99장, 이미지 슬롯 182개, 텍스트/도형 및 벡터 장식의 무결성을 검증합니다.
 - `python scripts/extract-layout-templates.py <개인 Penpot ZIP> public/templates`로 사용자 소유 디자인을 구조형으로 변환할 수 있습니다. 변환한 manifest를 `src/data/builtinTemplates.json`에도 복사합니다.
+
+### v2.5 — 한글 타이포그래피
+- Pretendard, Noto Sans KR, Noto Serif KR, 고운바탕, 고운돋움, 검은고딕, 주아, IBM Plex Mono(한글은 Pretendard) 8종을 자체 호스팅합니다. 추가 서체의 unicode-range WOFF2/CSS는 사용하는 경우에만 로드됩니다. 패키지 버전은 lockfile에 고정하며 라이선스 원문은 `public/licenses/`에 포함합니다.
+- 자유 텍스트/흐름 텍스트에서 실제 서체 이름, 현재 서체 미리보기, 제목/본문/인용/캡션 스타일, 자연/균형 줄바꿈을 제공합니다. 자유 텍스트에는 박스 내 세로 정렬과 기울기 0°도 제공합니다.
+- 신규 기본 프리셋 30장과 Penpot 템플릿 99장에 정돈된 타이포그래피를 적용합니다. 기존 저장 초안의 좌표와 JSON은 자동으로 수정하지 않습니다. 이전 범용 서체 ID는 실제 자체 호스팅 글꼴로 연결되므로 이전 초안의 해당 서체 표현은 바뀔 수 있습니다.
+- 내보내기 전 선택된 글꼴 CSS와 `document.fonts.ready`를 기다리고 기존 공용 SlideCanvas/SnapDOM 경로를 유지합니다.
+- OFL로 제공되는 글꼴로 만든 PNG에는 별도 글꼴 출처 표기를 넣지 않아도 됩니다. 글꼴 파일 재배포 시에는 해당 저작권/라이선스 고지를 유지해야 합니다.
+- 정림사지체는 배포처의 별도 조건이 있어 내장 범위에서 제외했습니다.

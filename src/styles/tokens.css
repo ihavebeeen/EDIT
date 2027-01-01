@@ -10,6 +10,13 @@
   --workspace: #eaece6;
   --danger: #bc4141;
   --font: "Pretendard Variable", "Pretendard", sans-serif;
+  --font-noto-sans: "Noto Sans KR Variable", var(--font);
+  --font-noto-serif: "Noto Serif KR Variable", var(--font);
+  --font-headline: "Black Han Sans", var(--font);
+  --font-rounded: "Jua", var(--font);
+  --font-gowun-batang: "Gowun Batang", var(--font);
+  --font-gowun-dodum: "Gowun Dodum", var(--font);
+  --font-mono: "IBM Plex Mono", "Pretendard Variable", monospace;
   --text-xs: 11px;
   --text-sm: 13px;
   --text-base: 14px;
