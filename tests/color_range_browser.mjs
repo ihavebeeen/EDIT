@@ -68,6 +68,7 @@ try{
  await hex("빠른 글자색","#219955");assert.equal(await rgb(text),"rgb(33, 153, 85)");
  assert.equal(await rgb(text.locator("span").first()),"rgb(33, 153, 85)");
  assert.equal(await text.locator("span").first().evaluate(e=>getComputedStyle(e).fontWeight),"900");
+ await field("Y 위치").fill("1000");await field("Y 위치").press("Enter");
  // Base slide title also supports selecting characters.
  const title=frame.locator(".interactive .field-title .field-text");
  await title.click();await title.fill("Title Example");

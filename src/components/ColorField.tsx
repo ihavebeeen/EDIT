@@ -24,7 +24,7 @@ function HexInput({value,label,onChange,mixed=false,className=""}:{
   useEffect(()=>{if(!editing)setDraft(display);},[display,editing]);
   const commit=()=>{
     if(!cancel.current){
-      const next=mergeHex(draft,value);
+      const next=mergeHex(draft,mixed?"#000000":value);
       if(next&&(mixed||next!==normalizeHex(value)))onChange(next);
       setDraft(next?rgbHex(parseHex(next)??fallback).toUpperCase():display);
     }else setDraft(display);
@@ -37,9 +37,9 @@ function HexInput({value,label,onChange,mixed=false,className=""}:{
     onChange={e=>setDraft(e.target.value)} onBlur={commit}
     onKeyDown={e=>{if(e.key==="Enter"||e.key==="Escape"){e.stopPropagation();e.preventDefault();if(e.key==="Escape")cancel.current=true;e.currentTarget.blur();}}}/>;
 }
-type PickerProps={value:string;label:string;mixed?:boolean;anchor:HTMLButtonElement;onChange:(v:string)=>void;onClose:()=>void;begin?:()=>void;end?:()=>void};
+type PickerProps={value:string;label:string;displayLabel:string;mixed?:boolean;anchor:HTMLButtonElement;onChange:(v:string)=>void;onClose:()=>void;begin?:()=>void;end?:()=>void};
 type Channel="sv"|"hue"|"alpha";
-function ColorPopover({value,label,anchor,onChange,onClose,begin,end,mixed}:PickerProps){
+function ColorPopover({value,label,displayLabel,anchor,onChange,onClose,begin,end,mixed}:PickerProps){
   const root=useRef<HTMLDivElement>(null);
   const [pos,setPos]=useState({left:0,top:0,ready:false});
   const [hsv,setHsv]=useState<HSV>(()=>rgbToHsv(parseHex(value)??fallback));
@@ -99,7 +99,7 @@ function ColorPopover({value,label,anchor,onChange,onClose,begin,end,mixed}:Pick
   }
   const rgb=rgbHex(hsvToRgb(hsv)),alpha=Math.round(hsv.a*100);
   return createPortal(<div className="color-popover" role="dialog" aria-label={label+" 색상 편집"} ref={root} style={{left:pos.left,top:pos.top,visibility:pos.ready?"visible":"hidden"}} onKeyDown={e=>{if(e.key!=="Escape")e.stopPropagation();}}>
-    <div className="color-popover-header"><strong>{label}</strong><button type="button" className="color-popover-close" aria-label="색상 편집 닫기" onClick={()=>{onClose();anchor.focus({preventScroll:true});}}><X size={15}/></button></div>
+    <div className="color-popover-header"><strong>{displayLabel}</strong><button type="button" className="color-popover-close" aria-label="색상 편집 닫기" onClick={()=>{onClose();anchor.focus({preventScroll:true});}}><X size={15}/></button></div>
     <div className="color-sv" role="group" aria-label="채도 및 명도" tabIndex={0} style={{"--hue":`hsl(${hsv.h} 100% 50%)`} as CSSProperties} {...track("sv")}><i style={{left:hsv.s*100+"%",top:(1-hsv.v)*100+"%",background:rgb}}/></div>
     <div className="color-track-row">
       <div className="color-preview checker-bg"><i style={{background:colorHex(hsvToRgb(hsv))}}/></div>
@@ -129,6 +129,6 @@ export default function ColorField({label,ariaLabel=label,value,onChange,begin,e
       <HexInput value={value} mixed={mixed} label={ariaLabel+" HEX"} onChange={onChange}/>
       <button type="button" className="color-alpha-trigger" aria-label={ariaLabel+" 투명도"} title="색상 및 불투명도 조절" onClick={()=>setOpen(v=>!v)}>{mixed?"—":Math.round(rgba.a*100)+"%"}</button>
     </div>
-    {open&&swatch.current&&<ColorPopover value={value} label={ariaLabel} mixed={mixed} anchor={swatch.current} onChange={onChange} onClose={close} begin={begin} end={end}/>}
+    {open&&swatch.current&&<ColorPopover value={value} label={ariaLabel} displayLabel={label} mixed={mixed} anchor={swatch.current} onChange={onChange} onClose={close} begin={begin} end={end}/>}
   </div>;
 }

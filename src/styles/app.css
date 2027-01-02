@@ -2956,3 +2956,9 @@ html { -webkit-text-size-adjust: 100%; }
 @media(max-width:370px){
  .studio-workspace .right-panel .inspector-section .hex-color-field .hex-color-input {font-size:13px;}
 }
+/* On a very narrow desktop inspector, keep all six HEX digits visible.
+   The swatch still opens the full alpha editor. */
+.studio-workspace .right-panel .hex-color-field {container-type:inline-size;}
+@container (max-width:100px) {
+  .studio-workspace .right-panel .inspector-section .hex-color-field .color-alpha-trigger {display:none;}
+}
