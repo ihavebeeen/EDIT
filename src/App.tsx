@@ -113,9 +113,10 @@ const layerLabel = (l: FloatingElement, draft: Draft) =>
   l.kind === "shape" ? shapeNames[l.shape.kind] + (l.shape.text ? " · " + l.shape.text : "") :
   draft.media.find(m => m.id === l.assetId)?.name ?? (l.frame ? "사진 프레임" : "이미지"));
 
-type MobilePane = "canvas" | "slides" | "media" | "properties";
+type LeftTab = "slides" | "layers" | "media";
+type MobilePane = "canvas" | LeftTab | "properties";
 type CutoutTarget = {draftId:string;slideId:string;slideNumber:number;source?:CutoutSource};
-type RightTab = "design" | "edit" | "layers";
+type RightTab = "design" | "edit";
 type ExportFile = { blob: Blob; name: string; url: string };
 const isAppleTouch = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 type SaveStatus = "loading" | "dirty" | "saving" | "saved" | "error";
@@ -199,7 +200,7 @@ export default function App() {
   const [status, setStatus] = useState<SaveStatus>("loading"),
     [message, setMessage] = useState(""),
     [guides, setGuides] = useState(true),
-    [leftTab, setLeftTab] = useState<"slides" | "media">("slides"),
+    [leftTab, setLeftTab] = useState<LeftTab>("slides"),
     [mobilePane, setMobilePane] = useState<MobilePane>("canvas"),
     [rightTab, setRightTab] = useState<RightTab>("design"),
     [cutoutTarget,setCutoutTarget] = useState<CutoutTarget|null>(null),
@@ -267,13 +268,13 @@ export default function App() {
   useEffect(() => {
     return () => { if (exportFile) URL.revokeObjectURL(exportFile.url); };
   }, [exportFile]);
-  function openLeft(tab: "slides" | "media") {
+  function openLeft(tab: LeftTab) {
     setLeftTab(tab);
     setMobilePane(tab);
   }
   function mobileNavigate(pane: MobilePane) {
     if (mobilePane === pane) { setMobilePane("canvas"); return; }
-    if (pane === "slides" || pane === "media") setLeftTab(pane);
+    if (pane === "slides" || pane === "layers" || pane === "media") setLeftTab(pane);
     setMobilePane(pane);
   }
   const slide =
@@ -1325,7 +1326,7 @@ export default function App() {
     />
   );
   return (
-    <div className="app-shell">
+    <div className="app-shell studio-workspace">
       <header className="topbar" inert={!!cutoutTarget}>
         <div className="brand">
           <div className="brand-logo">
@@ -1335,7 +1336,7 @@ export default function App() {
             <strong>
               Carousel<span> Studio</span>
             </strong>
-            <small>개인 캐러셀 작업실 · v2.8</small>
+            <small>Carousel workspace</small>
           </div>
         </div>
         <div className="header-sep" />
@@ -1403,28 +1404,17 @@ export default function App() {
         </div>
       </header>
       <div className={`editor-grid mobile-pane-${mobilePane}`} inert={!!cutoutTarget}>
-        <aside className="left-panel">
-          <div className="panel-tabs">
-            <button
-              className={leftTab === "slides" ? "current" : ""}
-              onClick={() => openLeft("slides")}
-            >
-              <Grid2X2 size={16} /> 슬라이드{" "}
-              <span className="count">{draft.slides.length}</span>
-            </button>
-            <button
-              className={leftTab === "media" ? "current" : ""}
-              onClick={() => openLeft("media")}
-            >
-              <ImageIcon size={16} /> 미디어
-            </button>
+        <aside className={"left-panel navigator-panel navigator-"+leftTab} aria-label="슬라이드 및 레이어">
+          <div className="panel-tabs navigator-tabs" aria-label="작업 탐색">
+            <button className={leftTab!=="media"?"current":""} aria-pressed={leftTab!=="media"} onClick={()=>openLeft("slides")}><Layers size={15}/> 구성</button>
+            <button className={leftTab==="media"?"current":""} aria-pressed={leftTab==="media"} onClick={()=>openLeft("media")}><ImageIcon size={15}/> 에셋</button>
           </div>
-          {leftTab === "slides" ? (
-            <>
+          {leftTab !== "media" ? (
+            <div className="navigator-content">
+              <section className="left-slides" aria-label="슬라이드 패널">
               <div className="panel-intro">
                 <div>
-                  <h2>슬라이드</h2>
-                  <p><span className="desktop-note">끌어서 순서 변경</span><span className="mobile-note">화살표로 순서 변경</span></p>
+                  <h2>슬라이드 <span className="panel-number">{draft.slides.length}</span></h2>
                 </div>
                 <div className="slide-intro-actions">
                   <button className="button secondary preset-mobile-entry" onClick={()=>openTemplateGallery("all")}><LayoutTemplate size={16}/> 템플릿</button>
@@ -1444,6 +1434,7 @@ export default function App() {
                     tabIndex={0}
                     role="button"
                     aria-label={"슬라이드 " + (i + 1)}
+                    aria-pressed={s.id===slide.id}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") selectSlide(s.id);
                     }}
@@ -1473,7 +1464,7 @@ export default function App() {
                       <GripVertical size={14} />
                       <span>{String(i + 1).padStart(2, "0")}</span>
                     </div>
-                    <SlideThumb slide={s} height={draft.height} urls={urls} selected={s.id === slide.id} />
+                    <SlideThumb slide={s} height={draft.height} urls={urls} selected={s.id === slide.id} width={54} />
                     <div className="slide-info">
                       <strong>{layoutNames[s.layout]}</strong>
                       <span>
@@ -1522,7 +1513,72 @@ export default function App() {
                   <Plus size={17} /> {defaultThemeRef(draft)?"템플릿 페이지 추가":"슬라이드 추가"}
                 </button>
               </div>
-            </>
+              </section>
+              <section className="left-layers" aria-label="레이어 패널">
+              <div className="navigator-section-head">
+                <h2>레이어 <span>{layers.length}</span></h2>
+                <div className="nav-head-actions">
+                  <IconButton title="텍스트 레이어 추가" onClick={addFreeText}><Type size={16}/></IconButton>
+                  <IconButton title="사진 프레임 추가" onClick={addPhotoFrame}><ImageIcon size={16}/></IconButton>
+                  <IconButton title="이미지 레이어 추가" onClick={()=>layerInput.current?.click()}><Plus size={18}/></IconButton>
+                </div>
+              </div>
+              <div className="active-layer-slide"><Layers size={14}/><span>슬라이드 {String(index+1).padStart(2,"0")}</span><span className="active-layer-layout">{layoutNames[slide.layout]}</span></div>
+              <div className="layer-scroll">
+                                  {layers.length === 0 ? (
+                    <p className="empty-note">
+                      아직 자유 레이어가 없습니다.
+                    </p>
+                  ) : (
+                    <>
+                    <div className="layer-stack-label"><span>맨 앞</span><span>드래그하여 순서 변경</span></div>
+                    <div className="layer-list">
+                      {[...layers].reverse().map((l) => (
+                        <div key={l.id} className={"layer-row-wrap" + (selectedLayer?.id === l.id ? " current" : "") + (l.hidden ? " is-hidden" : "") +(layerDragOver===l.id?" layer-drag-over":"")}
+                          onDragOver={e=>{if(draggedLayer.current&&draggedLayer.current!==l.id){e.preventDefault();e.dataTransfer.dropEffect="move";setLayerDragOver(l.id);}}}
+                          onDragLeave={()=>setLayerDragOver(prev=>prev===l.id?null:prev)}
+                          onDrop={e=>{if(draggedLayer.current){e.preventDefault();moveLayerTo(draggedLayer.current,layers.findIndex(x=>x.id===l.id));draggedLayer.current=null;setLayerDragOver(null);}}}>
+                          <span className={"layer-drag-handle"+(l.locked||l.hidden?" disabled":"")} title="드래그하여 레이어 순서 변경" draggable={!l.locked&&!l.hidden}
+                            onDragStart={e=>{draggedLayer.current=l.id;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",l.id);}}
+                            onDragEnd={()=>{draggedLayer.current=null;setLayerDragOver(null);}}><GripVertical size={16}/></span>
+                          <button className="layer-row" title={layerLabel(l, draft)} onClick={() => selectElement({kind:"layer",id:l.id})} aria-pressed={selectedLayer?.id===l.id}>
+                            {l.kind === "shape" ? <span className="shape-mini"><Shapes size={18}/></span> :
+                              l.kind === "text" ? <span className="shape-mini"><Type size={18}/></span> :
+                              urls[l.assetId] ? <img src={urls[l.assetId]} alt=""/> : <span className="shape-mini"><ImageIcon size={18}/></span>}
+                            <span>{layerLabel(l, draft)}</span>
+                          </button>
+                          <IconButton title={(l.hidden ? "레이어 표시: " : "레이어 숨기기: ") + layerLabel(l, draft)} active={!!l.hidden}
+                            onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, l.id, {hidden:!l.hidden}))}>
+                            {l.hidden ? <EyeOff size={15}/> : <Eye size={15}/>}
+                          </IconButton>
+                          <IconButton title={(l.locked ? "레이어 잠금 해제: " : "레이어 잠금: ") + layerLabel(l, draft)} active={!!l.locked}
+                            onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, l.id, {locked:!l.locked}))}>
+                            {l.locked ? <Lock size={15}/> : <Unlock size={15}/>}
+                          </IconButton>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="layer-stack-label layer-stack-bottom"><span>맨 뒤</span></div>
+                    </>
+                  )}
+{slide.layout!=="freeform"&&<div className="base-layer-stack">
+                    <div className="layer-stack-label"><span>기본 요소</span></div>
+                    {(["subtitle","title","body","keyword"] as const).map(field=><button key={field} className={"base-layer-row"+(selection?.kind==="field"&&selection.id===field?" current":"")} aria-pressed={selection?.kind==="field"&&selection.id===field} onClick={()=>selectElement({kind:"field",id:field})}><Type size={15}/><span>{fieldNames[field]}</span></button>)}
+                    {["split-top","split-bottom","split-left","split-right","full-bg"].includes(slide.layout)&&<button className={"base-layer-row"+(selection?.kind==="photo"?" current":"")} aria-pressed={selection?.kind==="photo"} onClick={()=>selectElement({kind:"photo"})}><ImageIcon size={15}/><span>사진 슬롯</span></button>}
+                  </div>}
+              </div>
+              <div className="layer-panel-footer">
+                <div className="layer-panel-actions">
+                  <IconButton title="레이어 복사" disabled={!selectedLayer} onClick={()=>copySelectedLayer()}><Copy size={16}/></IconButton>
+                  <IconButton title="레이어 붙여넣기" disabled={!hasCopiedLayer} onClick={()=>void pasteCopiedLayer()}><Clipboard size={16}/></IconButton>
+                  <IconButton title="미디어에서 추가" onClick={()=>openLeft("media")}><ImageIcon size={16}/></IconButton>
+                  <IconButton title="누끼 작업실 열기" onClick={()=>openCutout()}><Scissors size={16}/></IconButton>
+                  <IconButton title="선택 레이어 편집" disabled={!selection} onClick={()=>{setRightTab("edit");setMobilePane("properties");}}><PanelRight size={16}/></IconButton>
+                </div>
+                {selectedLayer&&<div className="mobile-layer-order">{layerOrderControls(selectedLayer)}</div>}
+              </div>
+            </section>
+            </div>
           ) : (
             <>
               <div className="media-subtabs" aria-label="미디어 유형">
@@ -1662,7 +1718,7 @@ export default function App() {
         <main className="workspace">
           <div className="workspace-toolbar">
             <div className="ratio-group">
-              <span className="toolbar-label">캔버스</span>
+              <span className="toolbar-label">프레임</span>
               <div className="segmented">
                 <button
                   className={draft.height === 1350 ? "selected" : ""}
@@ -1680,11 +1736,16 @@ export default function App() {
               <span className="dimension-label">1080 × {draft.height}</span>
             </div>
             <div className="workspace-toolbar-right">
-              <button type="button" className="button secondary cutout-entry" title="이미지 누끼 작업실" onClick={()=>openCutout()}><Scissors size={17}/><span>누끼</span></button>
-              <IconButton title="템플릿 선택" onClick={()=>openTemplateGallery("all",!!defaultThemeRef(draft))}><LayoutTemplate size={19}/></IconButton>
-              <IconButton title="구도 검토" onClick={()=>setModal("composition")}><ScanLine size={18}/></IconButton>
+              <div className="workspace-tool-group" aria-label="요소 편집">
               <IconButton title="자유 텍스트 추가" onClick={addFreeText}><Type size={19}/></IconButton>
               <IconButton title="도형 추가" onClick={() => { openLeft("media"); setMediaTab("shapes"); }}><Shapes size={18}/></IconButton>
+              <button type="button" className="button secondary cutout-entry" title="이미지 누끼 작업실" onClick={()=>openCutout()}><Scissors size={17}/><span>누끼</span></button>
+              </div>
+              <div className="workspace-tool-group" aria-label="페이지 도구">
+              <IconButton title="템플릿 선택" onClick={()=>openTemplateGallery("all",!!defaultThemeRef(draft))}><LayoutTemplate size={19}/></IconButton>
+              <IconButton title="구도 검토" onClick={()=>setModal("composition")}><ScanLine size={18}/></IconButton>
+              </div>
+              <div className="workspace-tool-group workspace-view-tools" aria-label="보기 도구">
               <button
                 className={"button guide-button " + (guides ? "on" : "")}
                 aria-label="안전 가이드" aria-pressed={guides}
@@ -1698,6 +1759,7 @@ export default function App() {
               <IconButton title="화면에 맞춤" onClick={() => setZoom(100)}>
                 <Maximize size={16} />
               </IconButton>
+              </div>
             </div>
           </div>
           <div
@@ -1780,22 +1842,15 @@ export default function App() {
             </div>
           </div>
         </main>
-        <aside className="right-panel">
-          <div className="panel-tabs inspector-tabs">
+        <aside className="right-panel" aria-label="속성 패널">
+          <div className="panel-tabs inspector-tabs" aria-label="속성 탭">
             <button
               className={rightTab === "design" ? "current" : ""}
               onClick={() => setRightTab("design")}
             >
               <Settings2 size={14} /> 슬라이드
             </button>
-            <button className={rightTab==="edit"?"current":""} disabled={!selection} onClick={()=>setRightTab("edit")}><PanelRight size={15}/> 편집</button>
-            <button
-              className={rightTab === "layers" ? "current" : ""}
-              onClick={() => setRightTab("layers")}
-            >
-              <Layers size={16} /> 레이어{" "}
-              <span className="count">{layers.length}</span>
-            </button>
+            <button className={rightTab==="edit"?"current":""} disabled={!selection} onClick={()=>setRightTab("edit")}><PanelRight size={15}/> 속성</button>
           </div>
           <div className="inspector-scroll" ref={inspectorScroll}>
             {rightTab==="edit"&&selectedLayer ? (
@@ -1804,7 +1859,7 @@ export default function App() {
                   <div className="selected-inspector-kind">{selectedLayer.kind==="text"?<Type size={17}/>:selectedLayer.kind==="shape"?<Shapes size={17}/>:<ImageIcon size={17}/>}</div>
                   <div><small>{selectedLayer.kind==="text"?"텍스트":selectedLayer.kind==="shape"?"도형":"이미지"} 편집</small>
                     <strong title={layerLabel(selectedLayer,draft)}>{layerLabel(selectedLayer,draft)}</strong></div>
-                  <IconButton title="레이어 목록" onClick={()=>setRightTab("layers")}><Layers size={17}/></IconButton>
+                  <IconButton title="레이어 목록" onClick={()=>openLeft("layers")}><Layers size={17}/></IconButton>
                 </div>
                 {layerOrderControls(selectedLayer)}
                   <>
@@ -2026,7 +2081,7 @@ export default function App() {
                   </>
 
               </>
-            ) : rightTab !== "layers" ? (
+            ) : (
               <>
                 <div className="inspector-title">
                   <div>
@@ -2257,84 +2312,6 @@ export default function App() {
                 </Section>
                 </>}
               </>
-            ) : (
-              <>
-                <div className="inspector-title">
-                  <div>
-                    <p>슬라이드 {String(index + 1).padStart(2, "0")}</p>
-                    <h2>레이어 순서</h2>
-                  </div>
-                  <IconButton
-                    title="이미지 레이어 추가"
-                    onClick={() => layerInput.current?.click()}
-                  >
-                    <Plus size={20} />
-                  </IconButton>
-                </div>
-                <Section
-                  title="레이어"
-                  action={
-                    <button
-                      className="text-button"
-                      onClick={() => layerInput.current?.click()}
-                    >
-                      + 파일 추가
-                    </button>
-                  }
-                >
-                  <div className="layer-add-row">
-                    <button className="button secondary" onClick={addFreeText}><Type size={15}/> 텍스트 추가</button>
-                    <button className="button secondary" onClick={() => openLeft("media")}><ImageIcon size={15}/> 미디어에서 추가</button>
-                    <button className="button secondary" onClick={addPhotoFrame}><ImageIcon size={15}/> 사진 프레임 추가</button>
-                  </div>
-                  <button className="button secondary full layer-cutout-entry" onClick={()=>openCutout()}><Scissors size={15}/> 이미지 누끼 작업실</button>
-                  {selectedLayer&&<div className="layer-list-actions">
-                    {layerOrderControls(selectedLayer)}
-                    <button className="button secondary full" onClick={()=>setRightTab("edit")}><PanelRight size={15}/> 선택 레이어 편집</button>
-                  </div>}
-                  <div className="layer-tools">
-                    <button className="button secondary" disabled={!selectedLayer} onClick={() => copySelectedLayer()}><Copy size={15}/> 레이어 복사</button>
-                    <button className="button secondary" disabled={!hasCopiedLayer} onClick={() => void pasteCopiedLayer()}><Clipboard size={15}/> 레이어 붙여넣기</button>
-                  </div>
-                  {layers.length === 0 ? (
-                    <p className="empty-note">
-                      이미지를 자유 레이어로 추가해 배치하고 크기와 회전을
-                      조절하세요.
-                    </p>
-                  ) : (
-                    <>
-                    <div className="layer-stack-label"><span>맨 앞</span><span>드래그해 순서 변경</span></div>
-                    <div className="layer-list">
-                      {[...layers].reverse().map((l) => (
-                        <div key={l.id} className={"layer-row-wrap" + (selectedLayer?.id === l.id ? " current" : "") + (l.hidden ? " is-hidden" : "") +(layerDragOver===l.id?" layer-drag-over":"")}
-                          onDragOver={e=>{if(draggedLayer.current&&draggedLayer.current!==l.id){e.preventDefault();e.dataTransfer.dropEffect="move";setLayerDragOver(l.id);}}}
-                          onDragLeave={()=>setLayerDragOver(prev=>prev===l.id?null:prev)}
-                          onDrop={e=>{if(draggedLayer.current){e.preventDefault();moveLayerTo(draggedLayer.current,layers.findIndex(x=>x.id===l.id));draggedLayer.current=null;setLayerDragOver(null);}}}>
-                          <span className={"layer-drag-handle"+(l.locked||l.hidden?" disabled":"")} title="드래그하여 레이어 순서 변경" draggable={!l.locked&&!l.hidden}
-                            onDragStart={e=>{draggedLayer.current=l.id;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",l.id);}}
-                            onDragEnd={()=>{draggedLayer.current=null;setLayerDragOver(null);}}><GripVertical size={16}/></span>
-                          <button className="layer-row" title={layerLabel(l, draft)} onClick={() => selectElement({kind:"layer",id:l.id},"layers")} onDoubleClick={()=>setRightTab("edit")}>
-                            {l.kind === "shape" ? <span className="shape-mini"><Shapes size={18}/></span> :
-                              l.kind === "text" ? <span className="shape-mini"><Type size={18}/></span> :
-                              urls[l.assetId] ? <img src={urls[l.assetId]} alt=""/> : <span className="shape-mini"><ImageIcon size={18}/></span>}
-                            <span>{layerLabel(l, draft)}</span>
-                          </button>
-                          <IconButton title={(l.hidden ? "레이어 표시: " : "레이어 숨기기: ") + layerLabel(l, draft)} active={!!l.hidden}
-                            onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, l.id, {hidden:!l.hidden}))}>
-                            {l.hidden ? <EyeOff size={15}/> : <Eye size={15}/>}
-                          </IconButton>
-                          <IconButton title={(l.locked ? "레이어 잠금 해제: " : "레이어 잠금: ") + layerLabel(l, draft)} active={!!l.locked}
-                            onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, l.id, {locked:!l.locked}))}>
-                            {l.locked ? <Lock size={15}/> : <Unlock size={15}/>}
-                          </IconButton>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="layer-stack-label layer-stack-bottom"><span>맨 뒤</span><span>슬라이드 기본 요소 위</span></div>
-                    </>
-                  )}
-                </Section>
-              </>
             )}
           </div>
         </aside>
@@ -2343,7 +2320,8 @@ export default function App() {
         {([
           ["canvas", "캔버스", Maximize],
           ["slides", "슬라이드", Grid2X2],
-          ["media", "미디어", ImageIcon],
+          ["layers", "레이어", Layers],
+          ["media", "에셋", ImageIcon],
           ["properties", "속성", Settings2],
         ] as const).map(([pane, label, Icon]) => (
           <button key={pane} aria-pressed={mobilePane === pane} onClick={() => mobileNavigate(pane)}>

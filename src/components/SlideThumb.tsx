@@ -23,10 +23,10 @@ function observeThumb(el: Element, root: Element, callback: (visible: boolean) =
     if (!entry!.callbacks.size) { entry!.observer.disconnect(); observers.delete(root); }
   };
 }
-type Props = { slide: Slide; height: number; urls: Record<string, string>; selected: boolean };
+type Props = { slide: Slide; height: number; urls: Record<string, string>; selected: boolean; width?: number };
 /** Only the visible list (plus a short overscan) mounts the full DOM canvas.
  *  Rows, selection, order, drag/drop, and exact thumbnail dimensions stay present. */
-function SlideThumb({ slide, height, urls, selected }: Props) {
+function SlideThumb({ slide, height, urls, selected, width=76 }: Props) {
   const frame = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -37,15 +37,15 @@ function SlideThumb({ slide, height, urls, selected }: Props) {
     if (!root) { setVisible(true); return; }
     return observeThumb(el, root, setVisible);
   }, []);
-  const scale = 76 / 1080;
-  return <div ref={frame} className="thumb-frame" style={{ width: 76, height: height * scale, background: slide.style.background }}>
+  const scale = width / 1080;
+  return <div ref={frame} className="thumb-frame" style={{ width, height: height * scale, background: slide.style.background }}>
     {(visible || selected) && <div style={{ transform: "scale(" + scale + ")", transformOrigin: "top left" }}>
       <SlideCanvas slide={slide} height={height} urls={urls} />
     </div>}
   </div>;
 }
 export default memo(SlideThumb, (a, b) => {
-  if (a.slide !== b.slide || a.height !== b.height || a.selected !== b.selected) return false;
+  if (a.slide !== b.slide || a.height !== b.height || a.width !== b.width || a.selected !== b.selected) return false;
   if (a.urls === b.urls) return true;
   const photo = a.slide.photo.assetId;
   if (photo && a.urls[photo] !== b.urls[photo]) return false;
