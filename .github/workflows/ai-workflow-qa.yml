@@ -20,9 +20,14 @@ jobs:
       - run: npm run build
       - run: npm install --no-save --package-lock=false playwright pngjs
       - run: npx playwright install --with-deps chromium
+      - run: npm ci --prefix mcp
       - run: |
           npm run dev -- --host 127.0.0.1 --port 4173 > /tmp/carousel-vite.log 2>&1 &
           for n in $(seq 1 60); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          export CAROUSEL_EDITOR_ORIGIN=http://127.0.0.1:4173
+          export CAROUSEL_BRIDGE_TOKEN=$(openssl rand -hex 32)
+          export CAROUSEL_MCP_TOKEN=$(openssl rand -hex 32)
+          npm --prefix mcp start > /tmp/carousel-mcp.log 2>&1 &
           node tests/ai_workflow_browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()

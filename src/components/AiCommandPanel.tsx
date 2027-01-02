@@ -29,12 +29,14 @@ export default function AiCommandPanel({bridge,preview,apply,copyState,copyGuide
   const runReview=(plan:boolean)=>void run(async()=>{const controller=new AbortController();abort.current=controller;setPages([]);setProgress("렌더링 준비 중…");try{setPages(await review(plan,controller.signal,(n,total)=>setProgress(`렌더링 ${n} / ${total}`)));}finally{setProgress("");abort.current=null;}},"시각 검수 완료");
   const save=async(data:string,name:string)=>{const {download}=await import("../lib/export");download(new Blob([data],{type:"application/json"}),name);};
   const report=()=>JSON.stringify(pages.map(({image,...p})=>p),null,2);
+  const exportReview=async()=>{const [{default:JSZip},{download}]=await Promise.all([import("jszip"),import("../lib/export")]);const zip=new JSZip();for(const p of pages)if(p.image)zip.file(String(p.index).padStart(2,"0")+".png",p.image);zip.file("review.json",report());download(await zip.generateAsync({type:"blob",mimeType:"application/zip"}),"carousel-review.zip");};
   return <div className="ai-panel">
     <div className="segmented ai-tabs">{([["plan","JSON 명령"],["review","시각 검수"],["mcp","MCP 연결"]] as const).map(([k,label])=><button key={k} disabled={working} className={tab===k?"selected":""} onClick={()=>{setTab(k);setPages([]);setError("");setDone("");}}>{label}</button>)}</div>
     {tab==="plan"?<>
       <p className="modal-desc">여러 장과 레이어를 한 번에 생성·편집합니다. 검증한 명령은 현재 초안에 한 번에 적용되고 실행 취소할 수 있습니다.</p>
       <div className="ai-actions">
         <button className="button secondary" disabled={working} onClick={()=>{try{setState(getState());}catch(e){setError(String(e));}}}>편집 상태 · 에셋 보기</button>
+        <label className="button secondary ai-file-input">명령 JSON 열기<input type="file" accept=".json,application/json" aria-label="명령 JSON 열기" disabled={working} onChange={async e=>{const f=e.target.files?.[0];e.target.value="";if(!f)return;setResult(null);setPages([]);setError("");setDone("");if(f.size>2000000){setError("명령 파일은 2MB 이하로 나누어 주세요.");return;}try{const value=await f.text();JSON.parse(value);setInput(value);}catch{setError("올바른 JSON 파일이 아닙니다.");}}}/></label>
         <button className="button secondary" disabled={working} onClick={()=>void run(copyGuide,"명령 규격 복사 완료")}>AI 명령 규격 복사</button>
         <button className="button secondary" disabled={working} onClick={()=>{setInput(AI_PLAN_EXAMPLE);setResult(null);setPages([]);setError("");setDone("");}}>예제 명령</button>
       </div>
@@ -60,7 +62,7 @@ export default function AiCommandPanel({bridge,preview,apply,copyState,copyGuide
       <p className="layer-control-note">검수 이미지는 요청한 슬라이드의 540px PNG만 공유됩니다. 원본 사진은 전송하지 않습니다. 연결 해제 시 권한이 즉시 종료됩니다. 페이지 새로고침 시 다시 연결해야 합니다.</p>
     </>}
     {progress&&<div className="ai-actions" role="status"><span>{progress}</span><button className="button secondary" onClick={()=>abort.current?.abort()}>취소</button></div>}
-    {pages.length>0&&tab!=="mcp"&&<><div className="ai-actions"><strong>{pages.length}장 · {pages.reduce((n,p)=>n+p.issues.length,0)}개 확인 항목</strong><button className="button secondary" onClick={()=>void save(report(),"carousel-review.json")}>검수 결과 JSON</button></div><ReviewGallery pages={pages}/></>}
+    {pages.length>0&&tab!=="mcp"&&<><div className="ai-actions"><strong>{pages.length}장 · {pages.reduce((n,p)=>n+p.issues.length,0)}개 확인 항목</strong><button className="button secondary" onClick={()=>void save(report(),"carousel-review.json")}>검수 결과 JSON</button><button className="button secondary" onClick={()=>void run(exportReview,"검수 이미지와 결과 저장 완료")}>검수 ZIP</button></div><ReviewGallery pages={pages}/></>}
     {error&&<p className="ai-error" role="alert">{error}</p>}{done&&<p className="ai-success" role="status">{done}</p>}
   </div>;
 }

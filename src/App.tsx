@@ -1565,7 +1565,7 @@ export default function App() {
   }
   function summarizeAi({base,plan}:{base:Draft;plan:PlanPreview}):PreviewInfo {
     const old=new Map(base.slides.map(s=>[s.id,JSON.stringify(s)]));
-    const changed=plan.next.slides.filter(s=>base.height!==plan.next.height||old.get(s.id)!==JSON.stringify(s)).length+base.slides.filter(s=>!plan.next.slides.some(n=>n.id===s.id)).length;
+    const changed=plan.next.slides.filter((s,i)=>base.height!==plan.next.height||base.slides[i]?.id!==s.id||old.get(s.id)!==JSON.stringify(s)).length+base.slides.filter(s=>!plan.next.slides.some(n=>n.id===s.id)).length;
     return {commands:plan.summaries,before:base.slides.length,after:plan.next.slides.length,changed};
   }
   async function commitAiPlan(prepared:{base:Draft;plan:PlanPreview}, guard=()=>true) {
@@ -2612,7 +2612,7 @@ export default function App() {
             const prepared=usePlan?aiPreviewRef.current:null;
             if(usePlan&&(!prepared||prepared.base!==draftRef.current))throw Error("다시 명령을 검증하세요.");
             const d=prepared?.plan.next??draftRef.current!;const base=prepared?.base;
-            const ids=d.slides.filter(s=>!base||base.height!==d.height||!base.slides.some(b=>b===s)).map(s=>s.id);
+            const ids=d.slides.filter((s,i)=>!base||base.height!==d.height||base.slides[i]!==s).map(s=>s.id);
             const loaded:Record<string,string>={};
             try{
               for(const id of prepared?.plan.assetIds??[]){if(urlsRef.current[id])continue;const blob=await db.getBlob(id)??await db.getAssetBlob(id);if(blob)loaded[id]=URL.createObjectURL(blob);}
