@@ -1983,18 +1983,16 @@ export default function App() {
                     <strong title={layerLabel(selectedLayer,draft)}>{layerLabel(selectedLayer,draft)}</strong></div>
                   <IconButton title="레이어 목록" onClick={()=>openLeft("layers")}><Layers size={17}/></IconButton>
                 </div>
-                {layerOrderControls(selectedLayer)}
+                <div className="inspector-layer-toolbar">
+                  {layerOrderControls(selectedLayer)}
+                  <div className="inspector-layer-flags" aria-label="레이어 설정">
+                    <IconButton title="레이어 복제" onClick={duplicateSelectedLayer}><Copy size={15}/></IconButton>
+                    <IconButton title={selectedLayer.locked?"잠금 해제":"잠금"} active={!!selectedLayer.locked} onClick={()=>mutate(d=>cmd.setLayerFlags(d,slide.id,selectedLayer.id,{locked:!selectedLayer.locked}))}>{selectedLayer.locked?<Lock size={15}/>:<Unlock size={15}/>}</IconButton>
+                    <IconButton title={selectedLayer.hidden?"표시":"숨기기"} active={!!selectedLayer.hidden} onClick={()=>mutate(d=>cmd.setLayerFlags(d,slide.id,selectedLayer.id,{hidden:!selectedLayer.hidden}))}>{selectedLayer.hidden?<EyeOff size={15}/>:<Eye size={15}/>}</IconButton>
+                  </div>
+                </div>
                   <>
-                    <details className="inspector-advanced" open={selectedLayer.locked||selectedLayer.hidden||undefined}>
-                      <summary>레이어 설정 <span>잠금 · 숨김 · 비율 · 복제</span></summary>
-                      <div className="layer-tools">
-                        <button className="button secondary" onClick={duplicateSelectedLayer}><Copy size={15}/> 레이어 복제</button>
-                        <button className="button secondary" aria-pressed={!!selectedLayer.locked} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {locked:!selectedLayer.locked}))}>{selectedLayer.locked ? <Lock size={15}/> : <Unlock size={15}/>} {selectedLayer.locked ? "잠금 해제" : "잠금"}</button>
-                        <button className="button secondary" aria-pressed={!!selectedLayer.hidden} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {hidden:!selectedLayer.hidden}))}>{selectedLayer.hidden ? <EyeOff size={15}/> : <Eye size={15}/>} {selectedLayer.hidden ? "표시" : "숨기기"}</button>
-                        <button className="button secondary" aria-pressed={!!selectedLayer.lockAspect} disabled={!!selectedLayer.locked || !!selectedLayer.hidden} onClick={() => mutate(d => cmd.setLayerFlags(d, slide.id, selectedLayer.id, {lockAspect:!selectedLayer.lockAspect}))}>{selectedLayer.lockAspect ? <Link2 size={15}/> : <Unlink2 size={15}/>} 비율 고정</button>
-                      </div>
-                      {(selectedLayer.locked || selectedLayer.hidden) && <p className="layer-control-note">잠금을 해제하거나 표시하면 편집할 수 있습니다.</p>}
-                    </details>
+                    {(selectedLayer.locked||selectedLayer.hidden)&&<p className="layer-control-note inspector-locked-note">잠금을 해제하거나 표시하면 편집할 수 있습니다.</p>}
                     <fieldset className="layer-controls-disabled" disabled={!!selectedLayer.locked || !!selectedLayer.hidden}>
                     <Section title="배치">
                       <div className="compact-align-row" aria-label="캔버스 기준 정렬">
@@ -2009,22 +2007,23 @@ export default function App() {
                             onFocus={begin} onBlur={end} onChange={e=>{const n=Number(e.target.value);if(e.target.value!==""&&Number.isFinite(n))layerChange(selectedLayer.id,{[k]:k==="opacity"?Math.max(0,Math.min(100,n))/100:n});}}/>
                         </label>)}
                       </div>
-                      <div className="property-inline"><button className="button secondary" aria-pressed={!!selectedLayer.lockAspect} onClick={()=>mutate(d=>cmd.setLayerFlags(d,slide.id,selectedLayer.id,{lockAspect:!selectedLayer.lockAspect}))}>{selectedLayer.lockAspect?<Link2 size={14}/>:<Unlink2 size={14}/>} 비율 유지</button><button className="button secondary" onClick={()=>layerChange(selectedLayer.id,{rotation:0})}><RotateCcw size={14}/> 회전 초기화</button></div>
+                      <div className="property-inline transform-actions"><button className="button secondary" aria-pressed={!!selectedLayer.lockAspect} onClick={()=>mutate(d=>cmd.setLayerFlags(d,slide.id,selectedLayer.id,{lockAspect:!selectedLayer.lockAspect}))}>{selectedLayer.lockAspect?<Link2 size={14}/>:<Unlink2 size={14}/>} 비율 유지</button><button className="button secondary" onClick={()=>layerChange(selectedLayer.id,{rotation:0})}><RotateCcw size={14}/> 회전 초기화</button></div>
                     </Section>
-                    {selectedLayer.kind==="text"&&<Section title="텍스트">
-                      <label className="shape-direction-label">글꼴<select aria-label="빠른 글꼴" value={selectedLayer.textStyle.fontFamily??"sans"} onChange={e=>{
+                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="이미지 도구"><button className="button secondary full inspector-cutout" onClick={()=>openCutout()}><Scissors size={16}/> 이미지 누끼 작업실 열기</button></Section>}
+                    {selectedLayer.kind === "text" ? <>
+                      <TextInspector title="텍스트" value={selectedLayer.textStyle} begin={begin} end={end} box hidePrimary primary={<div className="quick-type-controls"><label className="shape-direction-label">글꼴<select aria-label="빠른 글꼴" value={selectedLayer.textStyle.fontFamily??"sans"} onChange={e=>{
                         const fontFamily=e.target.value as FontFamily,weights=fontInfo[fontFamily].weights;
                         mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontFamily,...(weights?{fontWeight:weights.reduce((best,w)=>Math.abs(w-selectedLayer.textStyle.fontWeight)<Math.abs(best-selectedLayer.textStyle.fontWeight)?w:best)}:{})}));
                       }}>{fontOptions.map(id=><option value={id} key={id}>{fontInfo[id].name}</option>)}</select></label>
                       <div className="position-grid quick-text-grid">
-                        <label>글자 크기 (px)<input aria-label="글자 크기" type="number" min={12} max={240} value={Math.round(selectedLayer.textStyle.fontSize*100)/100} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontSize:Math.max(12,Math.min(240,+e.target.value))}));}}/></label>
+                        <label>크기 (px)<input aria-label="글자 크기" type="number" min={12} max={240} value={Math.round(selectedLayer.textStyle.fontSize*100)/100} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontSize:Math.max(12,Math.min(240,+e.target.value))}));}}/></label>
                         <label>글자색<input aria-label="빠른 글자색" type="color" value={selectedLayer.textStyle.color} onPointerDown={begin} onBlur={end} onChange={e=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{color:e.target.value}))}/></label>
                       </div>
-                      <button className="button secondary full" aria-pressed={!!selectedLayer.autoFit} onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}>자동 글자 맞춤 · {selectedLayer.autoFit?"켜짐":"꺼짐"}</button>
+                      <button className="button secondary property-toggle" aria-pressed={!!selectedLayer.autoFit} onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}><span>자동 글자 맞춤</span><span className="property-toggle-state">{selectedLayer.autoFit?"켜짐":"꺼짐"}</span></button>
                       {fitResult?.id===selectedLayer.id&&<p className="layer-control-note">실제 크기 {fitResult.size}px{fitResult.overflow?" · 박스 밖으로 넘침":""}</p>}
-                    </Section>}
-                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="이미지 도구"><button className="button secondary full inspector-cutout" onClick={()=>openCutout()}><Scissors size={16}/> 이미지 누끼 작업실 열기</button></Section>}
-                    {selectedLayer.kind === "text" ? <>
+                    </div>}
+                        onStraighten={()=>mutate(d=>cmd.updateTextLayer(cmd.updateFloatingElement(d,slide.id,selectedLayer.id,{rotation:0}),slide.id,selectedLayer.id,undefined,{italic:false}))}
+                        onChange={patch=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,patch))}/>
                       <RichTextInspector key={selectedLayer.id}
                         text={selectedLayer.text} label="자유 텍스트 문구"
                         range={currentTextRange("layer",selectedLayer.id)}
@@ -2033,9 +2032,6 @@ export default function App() {
                         onFormat={patch=>applyRichFormat("layer",selectedLayer.id,selectedLayer.text,patch)}
                         begin={begin} end={end}
                       />
-                      <TextInspector title="상세 텍스트 스타일" value={selectedLayer.textStyle} begin={begin} end={end} box hidePrimary
-                        onStraighten={()=>mutate(d=>cmd.updateTextLayer(cmd.updateFloatingElement(d,slide.id,selectedLayer.id,{rotation:0}),slide.id,selectedLayer.id,undefined,{italic:false}))}
-                        onChange={patch=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,patch))}/>
                     </> : selectedLayer.kind === "shape" ? (
                       <ShapeInspector
                         layer={selectedLayer}
@@ -2224,9 +2220,7 @@ export default function App() {
                   <p className="layer-control-note">{slide.opinionLayout.auto?"사진·문구 변경 시 레이어 크기와 간격을 자동 조정합니다. 직접 이동하면 자동 배치가 꺼집니다.":"자동 배치를 켜면 프리셋의 위치와 간격을 다시 맞춥니다."}</p>
                 </Section>}
                 {slide.layout === "freeform" ? <Section title="자유 배치">
-                  <p className="layer-control-note">레이어를 선택해 개별 서체, 색상, 배치를 편집하세요. 텍스트는 더블클릭하면 바로 수정할 수 있습니다.</p>
-                  <button className="button secondary full" onClick={addFreeText}><Type size={16}/> 텍스트 추가</button>
-                  <button className="button secondary full" onClick={addPhotoFrame}><ImageIcon size={16}/> 사진 프레임 추가</button>
+                  <div className="property-inline"><button className="button secondary" onClick={addFreeText}><Type size={14}/> 텍스트 추가</button><button className="button secondary" onClick={addPhotoFrame}><ImageIcon size={14}/> 사진 추가</button></div>
                 </Section> : <>
                 <Section title="타이포그래피">
                   {rang("제목 크기", "titleSize", 30, 180)}
