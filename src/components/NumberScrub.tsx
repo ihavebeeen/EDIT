@@ -30,12 +30,16 @@ export default function NumberScrub(props: Props) {
   const drag=useRef<Gesture|null>(null);
   const [dragging,setDragging]=useState(false);
   const [blank,setBlank]=useState(false);
+  // Keep a below-minimum prefix while the user types (e.g. 3 → 34 in a 12px-min field).
+  const [prefixDraft,setPrefixDraft]=useState<string|null>(null);
+  const prefixRef=useRef<string|null>(null);
+  const setPrefixValue=(raw:string|null)=>{prefixRef.current=raw;setPrefixDraft(raw);};
   useEffect(()=>()=>{if(drag.current?.active)latest.current.end?.();},[]);
   const normalize=(n:number,p=latest.current)=>shortNumber(Math.min(p.max??Infinity,Math.max(p.min??-Infinity,n)));
   const disabled=()=>readOnly||!!node.current?.matches(":disabled");
   function down(e:ReactPointerEvent<HTMLDivElement>){
     if(e.button!==0||!e.isPrimary||disabled())return;
-    const initial=normalize(value??props.fallback??min??0);
+    const initial=normalize(prefixRef.current!==null?Number(prefixRef.current):value??props.fallback??min??0);
     drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,prevX:e.clientX,raw:initial,last:initial,active:false};
     // Let touch scrolling cancel a vertical gesture; mouse clicks select for direct typing.
     if(e.pointerType!=="touch")e.preventDefault();
@@ -77,14 +81,21 @@ export default function NumberScrub(props: Props) {
     title={readOnly?label:`${label} · 클릭해 입력 / 좌우 드래그 · Shift 빠르게 · Alt 미세 조절`}
     onPointerDown={down} onPointerMove={move} onPointerUp={e=>finish(e)} onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)}>
     {prefix!=null&&<span className="scrub-prefix" aria-hidden="true">{prefix}</span>}
-    <input ref={node} aria-label={label} type="number" inputMode={step<1||min===undefined||min<0?"decimal":"numeric"} value={blank?"":value===undefined?"":shortNumber(value)} min={min} max={max} step={step} placeholder={placeholder} readOnly={readOnly}
+    <input ref={node} aria-label={label} type="number" inputMode={step<1||min===undefined||min<0?"decimal":"numeric"} value={prefixDraft??(blank?"":value===undefined?"":shortNumber(value))} min={min} max={max} step={step} placeholder={placeholder} readOnly={readOnly}
       onFocus={()=>{if(!readOnly)latest.current.begin?.();}}
-      onBlur={()=>{setBlank(false);if(!readOnly)latest.current.end?.();}}
+      onBlur={()=>{
+        if(!readOnly&&prefixRef.current!==null)latest.current.onChange?.(normalize(Number(prefixRef.current)));
+        setPrefixValue(null);setBlank(false);if(!readOnly)latest.current.end?.();
+      }}
       onChange={e=>{
         if(readOnly)return;
-        if(e.target.value===""){setBlank(true);onEmpty?.();return;}
+        if(e.target.value===""){setPrefixValue(null);setBlank(true);onEmpty?.();return;}
         const n=Number(e.target.value);
-        if(Number.isFinite(n)){setBlank(false);latest.current.onChange?.(normalize(n));}
+        if(Number.isFinite(n)){
+          setBlank(false);
+          if(min!==undefined&&n<min){setPrefixValue(e.target.value);return;}
+          setPrefixValue(null);latest.current.onChange?.(normalize(n));
+        }
       }}
       onKeyDown={e=>{
         if(e.key==="Enter"||e.key==="Escape"){e.preventDefault();e.currentTarget.blur();}
