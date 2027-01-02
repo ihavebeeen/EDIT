@@ -12,7 +12,7 @@ type MaskResult={width:number;height:number;candidates:Candidate[]};
 export type CutoutSource={url:string;name:string};
 type Effect="original"|"mono"|"halftone";
 export type CutoutPair={foreground:File;background:File;original:File;bounds:{x:number;y:number;width:number;height:number};replace:boolean};
-type Props={canTrimPair?:boolean;onApplyPair:(pair:CutoutPair)=>Promise<void>;source?:CutoutSource;canReplace?:boolean;slideNumber:number;onClose:()=>void;onApply:(file:File,mode:"replace"|"new")=>Promise<void>};
+type Props={canTrimPair?:boolean;onApplyPair:(pair:CutoutPair,editEffects?:boolean)=>Promise<void>;source?:CutoutSource;canReplace?:boolean;slideNumber:number;onClose:()=>void;onApply:(file:File,mode:"replace"|"new",editEffects?:boolean)=>Promise<void>};
 type Loaded={image:HTMLImageElement;name:string;width:number;height:number};
 type Phase="empty"|"loading"|"ready"|"selecting"|"error";
 const maxImageSide=4096;
@@ -169,31 +169,31 @@ export default function CutoutStudio({source,canReplace=false,slideNumber,onClos
       w.postMessage({rgb:input.rgb,mask:input.mask},[input.rgb.buffer,input.mask.buffer]);
     }catch(e){stopInpaint();setRestoring(false);setInpaintStatus("배경 복원 실패: "+(e instanceof Error?e.message:String(e)));}
   }
-  async function applyPair(){
+  async function applyPair(editEffects=false){
     if(!canApply||!background||!loaded||!mask||!choice)return;
     setApplying(true);setDetail("");
     try{
       const replace=canReplace&&!sourceChanged&&applyMode==="replace",trimPair=!replace||canTrimPair;
       const rect=cropBounds(choice.alpha,mask.width,mask.height,loaded.width,loaded.height,trimPair,feather);
       if(!rect)throw Error("선택 영역이 비어 있습니다.");
-      const base=loaded.name.replace(/\.[^.]+$/,""),fg=composePhoto(loaded,mask,choice,trimPair,feather,effect);
+      const base=loaded.name.replace(/\.[^.]+$/,""),fg=composePhoto(loaded,mask,choice,trimPair,feather,editEffects?"original":effect);
       const src=canvas(loaded.width,loaded.height);src.getContext("2d")!.drawImage(loaded.image,0,0,loaded.width,loaded.height);
       const [a,b,o]=await Promise.all([imageBlob(fg),imageBlob(background),imageBlob(src)]);
-      await onApplyPair({foreground:new File([a],base+"-인물.png",{type:"image/png"}),background:new File([b],base+"-복원배경.png",{type:"image/png"}),original:new File([o],base+"-원본.png",{type:"image/png"}),bounds:rect,replace});
+      await onApplyPair({foreground:new File([a],base+"-인물.png",{type:"image/png"}),background:new File([b],base+"-복원배경.png",{type:"image/png"}),original:new File([o],base+"-원본.png",{type:"image/png"}),bounds:rect,replace},editEffects);
     }catch(e){if(live.current){setDetail(e instanceof Error?e.message:"두 레이어를 추가하지 못했습니다.");setApplying(false);}}
   }
   async function downloadBackground(){if(!background)return;try{const url=URL.createObjectURL(await imageBlob(background)),a=document.createElement("a");a.href=url;a.download=(loaded?.name??"사진").replace(/\.[^.]+$/,"")+"-복원배경.png";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}catch{setInpaintStatus("배경 PNG 저장 실패");}}
-  async function makeFile(){const src=original.current;if(!src||!mask)throw Error("먼저 피사체를 선택해 주세요.");
-    if(!choice)throw Error("피사체를 선택해 주세요.");const result=composePhoto(src,mask,choice,trim,feather,effect);
+  async function makeFile(raw=false){const src=original.current;if(!src||!mask)throw Error("먼저 피사체를 선택해 주세요.");
+    if(!choice)throw Error("피사체를 선택해 주세요.");const result=composePhoto(src,mask,choice,trim,feather,raw?"original":effect);
     const blob=await imageBlob(result);return new File([blob],src.name.replace(/\.[^.]+$/,"")+"-누끼.png",{type:"image/png"});}
-  async function apply(){if(!canApply)return;setApplying(true);setDetail("");try{await onApply(await makeFile(),applyMode);}catch(error){if(live.current){setDetail(error instanceof Error?error.message:"레이어를 추가하지 못했습니다.");setApplying(false);}}}
+  async function apply(editEffects=false){if(!canApply)return;setApplying(true);setDetail("");try{await onApply(await makeFile(editEffects),applyMode,editEffects);}catch(error){if(live.current){setDetail(error instanceof Error?error.message:"레이어를 추가하지 못했습니다.");setApplying(false);}}}
   async function download(){if(!canApply)return;try{const f=await makeFile(),url=URL.createObjectURL(f);const a=document.createElement("a");a.href=url;a.download=f.name;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),2000);}catch(error){setDetail(error instanceof Error?error.message:"저장하지 못했습니다.");}}
   const waiting=phase==="loading"||phase==="selecting";
   return <div className="cutout-studio" role="dialog" aria-modal="true" aria-label="이미지 누끼 작업실">
     <header className="cutout-header">
       <button className="button secondary cutout-back" onClick={onClose} disabled={applying}><ArrowLeft size={17}/> 편집기로 돌아가기</button>
       <div className="cutout-heading"><Scissors size={20}/><h1>이미지 누끼 작업실</h1></div>
-      <button className="button primary" onClick={background?applyPair:apply} disabled={!canApply}><Check size={17}/>{background?"인물 + 배경 추가":applying?"적용 중…":applyMode==="replace"?"선택 사진 교체":slideNumber+"번 슬라이드에 추가"}</button>
+      <button className="button primary" onClick={()=>void (background?applyPair():apply())} disabled={!canApply}><Check size={17}/>{background?"인물 + 배경 추가":applying?"적용 중…":applyMode==="replace"?"선택 사진 교체":slideNumber+"번 슬라이드에 추가"}</button>
     </header>
     <div className="cutout-body">
       <main className="cutout-workspace">
@@ -237,7 +237,7 @@ export default function CutoutStudio({source,canReplace=false,slideNumber,onClos
           <div className="cutout-number-row"><span>복원 여유</span><NumberScrub label="복원 여유" unit="px" min={2} max={24} value={repairPadding} onChange={setRepairPadding}/></div>
           {restoring?<button className="button secondary full" onClick={()=>{stopInpaint();setRestoring(false);setInpaintStatus("배경 복원을 취소했습니다.");}}>복원 취소</button>:<button className="button secondary full" disabled={!canApply} onClick={generateBackground}>{background?"배경 다시 복원":"인물 제거 · 배경 복원"}</button>}
           {inpaintStatus&&<p role="status" className={inpaintStatus.includes("실패")?"cutout-error":"cutout-help"}>{inpaintStatus}</p>}
-          {background&&<><button className="button primary full" disabled={!canApply} onClick={applyPair}><Check size={16}/> 인물 + 배경 레이어로 추가</button><button className="button secondary full" onClick={downloadBackground} disabled={applying}><Download size={16}/> 복원 배경 PNG 저장</button></>}
+          {background&&<><button className="button primary full" disabled={!canApply} onClick={()=>void applyPair()}><Check size={16}/> 인물 + 배경 레이어로 추가</button><button className="button secondary full" disabled={!canApply} onClick={()=>void applyPair(true)}>분리 후 인물 효과 편집</button><button className="button secondary full" onClick={downloadBackground} disabled={applying}><Download size={16}/> 복원 배경 PNG 저장</button></>}
           <p className="cutout-help">LaMa · 사진은 브라우저에서 처리 · 최초 약 62 MB 모델 다운로드 · 복원은 실제 원래 배경이 아닌 추정입니다.</p>
         </div>
         <div className="cutout-inspector-section cutout-model-status"><h3>처리 상태</h3><p role="status">{waiting&&<LoaderCircle size={15} className="spin"/>}{status}</p>{detail&&<small className={phase==="error"?"cutout-error":""}>{detail}</small>}
@@ -245,7 +245,7 @@ export default function CutoutStudio({source,canReplace=false,slideNumber,onClos
           {phase==="loading"&&<button className="button secondary full" onClick={()=>{current.current++;releaseWorker();setPhase("empty");setLoaded(null);setMask(null);setPoints([]);setStrokes([]);setStatus("처리를 취소했습니다.");setDetail("");}}>처리 취소</button>}
           <p className="cutout-help">SlimSAM · 브라우저에서 처리 · 최초 모델 다운로드에 시간이 걸릴 수 있습니다.</p>
         </div>
-        <div className="cutout-bottom"><button className="button secondary full" onClick={download} disabled={!canApply}><Download size={17}/> 투명 PNG 저장</button><button className="button primary full" onClick={apply} disabled={!canApply}><Check size={17}/> {applyMode==="replace"?"기존 사진 교체":"슬라이드에 새 레이어 추가"}</button></div>
+        <div className="cutout-bottom"><button className="button secondary full" onClick={()=>void apply(true)} disabled={!canApply}>누끼 적용 후 효과 편집</button><button className="button secondary full" onClick={download} disabled={!canApply}><Download size={17}/> 투명 PNG 저장</button><button className="button primary full" onClick={()=>void apply()} disabled={!canApply}><Check size={17}/> {applyMode==="replace"?"기존 사진 교체":"슬라이드에 새 레이어 추가"}</button></div>
       </aside>
     </div>
     <input type="file" ref={fileInput} accept="image/png,image/jpeg,image/webp,image/avif,image/gif" hidden onChange={e=>{pick(e.target.files?.[0]);e.target.value="";}}/>

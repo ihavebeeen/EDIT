@@ -41,9 +41,9 @@ function HexInput({value,label,onChange,mixed=false,className=""}:{
     onChange={e=>setDraft(e.target.value)} onBlur={commit}
     onKeyDown={e=>{if(e.key==="Enter"||e.key==="Escape"){e.stopPropagation();e.preventDefault();if(e.key==="Escape")cancel.current=true;e.currentTarget.blur();}}}/>;
 }
-type PickerProps={value:string;label:string;displayLabel:string;mixed?:boolean;anchor:HTMLButtonElement;onChange:(v:string)=>void;onClose:()=>void;begin?:()=>void;end?:()=>void};
+type PickerProps={opaque?:boolean;value:string;label:string;displayLabel:string;mixed?:boolean;anchor:HTMLButtonElement;onChange:(v:string)=>void;onClose:()=>void;begin?:()=>void;end?:()=>void};
 type Channel="sv"|"hue"|"alpha";
-function ColorPopover({value,label,displayLabel,anchor,onChange,onClose,begin,end,mixed}:PickerProps){
+function ColorPopover({value,label,displayLabel,anchor,onChange,onClose,begin,end,mixed,opaque}:PickerProps){
   const docColors=useContext(DocumentColors),[recent,setRecent]=useState(recentColors);
   const root=useRef<HTMLDivElement>(null);
   const [pos,setPos]=useState({left:0,top:0,ready:false});
@@ -110,19 +110,19 @@ function ColorPopover({value,label,displayLabel,anchor,onChange,onClose,begin,en
       <div className="color-preview checker-bg"><i style={{background:colorHex(hsvToRgb(hsv))}}/></div>
       <div className="color-channel-stack">
         <div className="color-hue" role="slider" tabIndex={0} aria-label="색상 계열" aria-valuemin={0} aria-valuemax={360} aria-valuenow={Math.round(hsv.h)} {...track("hue")}><i style={{left:hsv.h/360*100+"%",background:`hsl(${hsv.h} 100% 50%)`}}/></div>
-        <div className="color-alpha checker-bg" role="slider" tabIndex={0} aria-label="색상 불투명도" aria-valuemin={0} aria-valuemax={100} aria-valuenow={alpha} {...track("alpha")}><b style={{background:`linear-gradient(90deg, transparent, ${rgb})`}}/><i style={{left:alpha+"%",background:colorHex(hsvToRgb(hsv))}}/></div>
+        {!opaque&&<div className="color-alpha checker-bg" role="slider" tabIndex={0} aria-label="색상 불투명도" aria-valuemin={0} aria-valuemax={100} aria-valuenow={alpha} {...track("alpha")}><b style={{background:`linear-gradient(90deg, transparent, ${rgb})`}}/><i style={{left:alpha+"%",background:colorHex(hsvToRgb(hsv))}}/></div>}
       </div>
     </div>
     <div className="color-popover-values"><label><span>HEX</span><HexInput value={value} label={label+" 팝오버 HEX"} onChange={onChange}/></label>
-      <div className="alpha-input-row"><span>불투명도</span><NumberScrub label={label+" 불투명도 %"} min={0} max={100} unit="%" value={alpha} begin={begin} end={end} onChange={a=>update({...hsvRef.current,a:a/100})}/></div>
+      {!opaque&&<div className="alpha-input-row"><span>불투명도</span><NumberScrub label={label+" 불투명도 %"} min={0} max={100} unit="%" value={alpha} begin={begin} end={end} onChange={a=>update({...hsvRef.current,a:a/100})}/></div>}
     </div>
     <div className="color-palette-section"><strong>최근 사용</strong><div className="color-palette-row">{(recent.length?recent:[value]).map(c=><button type="button" aria-label={"최근 색 "+c} title={c} key={c} style={{background:c}} onClick={()=>{onChange(c);rememberColor(c);setRecent(recentColors());}}/>)}</div></div>
     {!!docColors.length&&<div className="color-palette-section"><strong>문서 색상</strong><div className="color-palette-row">{docColors.map(c=><button type="button" aria-label={"문서 색 "+c} title={c} key={c} style={{background:c}} onClick={()=>{onChange(c);rememberColor(c);setRecent(recentColors());}}/>)}</div></div>}
     <div className="color-palette-section"><button className="color-eye" type="button" disabled={!("EyeDropper" in window)} title={"EyeDropper" in window?"화면에서 색상 추출":"이 브라우저는 화면 색상 추출을 지원하지 않습니다."} onClick={async()=>{try{const Eye=(window as unknown as {EyeDropper:new()=>{open:()=>Promise<{sRGBHex:string}>}}).EyeDropper;const {sRGBHex}=await new Eye().open();onChange(sRGBHex);rememberColor(sRGBHex);setRecent(recentColors());}catch{}}}><Pipette size={13}/> 화면 색상 추출</button></div>
   </div>,document.body);
 }
-export default function ColorField({label,ariaLabel=label,value,onChange,begin,end,mixed=false}:{
-  label:string;ariaLabel?:string;value:string;onChange:(color:string)=>void;begin?:()=>void;end?:()=>void;mixed?:boolean;
+export default function ColorField({label,ariaLabel=label,value,onChange,begin,end,mixed=false,opaque=false}:{
+  opaque?:boolean;label:string;ariaLabel?:string;value:string;onChange:(color:string)=>void;begin?:()=>void;end?:()=>void;mixed?:boolean;
 }){
   const swatch=useRef<HTMLButtonElement>(null);
   const [open,setOpen]=useState(false);
@@ -135,8 +135,8 @@ export default function ColorField({label,ariaLabel=label,value,onChange,begin,e
         <i style={{background:mixed?"transparent":colorHex(rgba)}}/>
       </button>
       <HexInput value={value} mixed={mixed} label={ariaLabel+" HEX"} onChange={onChange}/>
-      <button type="button" className="color-alpha-trigger" aria-label={ariaLabel+" 투명도"} title="색상 및 불투명도 조절" onClick={()=>setOpen(v=>!v)}>{mixed?"—":Math.round(rgba.a*100)+"%"}</button>
+      {!opaque&&<button type="button" className="color-alpha-trigger" aria-label={ariaLabel+" 투명도"} title="색상 및 불투명도 조절" onClick={()=>setOpen(v=>!v)}>{mixed?"—":Math.round(rgba.a*100)+"%"}</button>}
     </div>
-    {open&&swatch.current&&<ColorPopover value={value} label={ariaLabel} displayLabel={label} mixed={mixed} anchor={swatch.current} onChange={onChange} onClose={close} begin={begin} end={end}/>}
+    {open&&swatch.current&&<ColorPopover opaque={opaque} value={value} label={ariaLabel} displayLabel={label} mixed={mixed} anchor={swatch.current} onChange={onChange} onClose={close} begin={begin} end={end}/>}
   </div>;
 }

@@ -110,7 +110,8 @@ export async function loadPenpotTemplate(info: TemplateInfo, indices?:readonly n
   for(const {slide} of members) {
     if(slide.photo.assetId)ids.add(slide.photo.assetId);
     if(slide.photo.originalAssetId)ids.add(slide.photo.originalAssetId);
-    for(const layer of slide.floating)if(isImageLayer(layer)){if(layer.assetId)ids.add(layer.assetId);if(layer.originalAssetId)ids.add(layer.originalAssetId);}
+    if(slide.photo.photoEffects?.sourceAssetId)ids.add(slide.photo.photoEffects.sourceAssetId);
+    for(const layer of slide.floating)if(isImageLayer(layer)){if(layer.assetId)ids.add(layer.assetId);if(layer.originalAssetId)ids.add(layer.originalAssetId);if(layer.photoEffects?.sourceAssetId)ids.add(layer.photoEffects.sourceAssetId);}
   }
   if(builtin)await Promise.all(Object.entries(deck.graphics).filter(([id])=>ids.has(id)).map(([id,file])=>ensureGraphic(id,file)));
   // Repeated additions are independent editable copies, not shared IDs.
@@ -174,7 +175,7 @@ export async function savePersonalTemplate(draft:Draft,name:string,ids?:string[]
   const all=await listStoredPenpotTemplates();
   if(all.length>=200)throw Error("개인 템플릿 저장 한도에 도달했습니다.");
   const id="local-"+uid(),label=name.trim()||draft.name;
-  const mediaIds=new Set<string>();for(const s of selected){if(s.photo.assetId)mediaIds.add(s.photo.assetId);if(s.photo.originalAssetId)mediaIds.add(s.photo.originalAssetId);for(const l of s.floating)if(isImageLayer(l)){if(l.assetId)mediaIds.add(l.assetId);if(l.originalAssetId)mediaIds.add(l.originalAssetId);}}
+  const mediaIds=new Set<string>();for(const s of selected){if(s.photo.assetId)mediaIds.add(s.photo.assetId);if(s.photo.originalAssetId)mediaIds.add(s.photo.originalAssetId);if(s.photo.photoEffects?.sourceAssetId)mediaIds.add(s.photo.photoEffects.sourceAssetId);for(const l of s.floating)if(isImageLayer(l)){if(l.assetId)mediaIds.add(l.assetId);if(l.originalAssetId)mediaIds.add(l.originalAssetId);if(l.photoEffects?.sourceAssetId)mediaIds.add(l.photoEffects.sourceAssetId);}}
   const slides=selected.map((s,i)=>({name:(s.layout==="freeform"?s.floating.find((l):l is import("../types/schema").TextLayer=>l.kind==="text"&&!l.hidden)?.text:s.content.title)?.replace(/\n/g," ").slice(0,80)||"페이지 "+(i+1),slide:structuredClone(s)}));
   const deck:PenpotDeck={id,name:label,category:"내 디자인 · 편집 가능한 프리셋",height:draft.height,slides,media:draft.media.filter(m=>mediaIds.has(m.id)),graphics:{}};
   const info:TemplateInfo={id,name:label,category:deck.category,count:slides.length,images:mediaIds.size,file:"decks/"+id+".json",slides:slides.map(s=>s.name),source:"custom"};
