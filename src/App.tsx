@@ -247,8 +247,9 @@ export default function App() {
   const [multiIds,setMultiIds]=useState<string[]>([]);
   const [viewMode,setViewMode]=useState<"strip"|"grid"|"free">("strip");
   const [freePositions,setFreePositions]=useState<Record<string,{x:number;y:number}>>({});
+  useEffect(()=>{if(!draft?.id)return;try{setFreePositions(JSON.parse(localStorage.getItem("carousel-frame-layout:"+draft.id)||"{}"));}catch{setFreePositions({});}},[draft?.id]);
   const [treeExpanded,setTreeExpanded]=useState(true),[layerSearch,setLayerSearch]=useState(""),[collapsedGroups,setCollapsedGroups]=useState<Record<string,boolean>>({});
-  const [renamingLayer,setRenamingLayer]=useState<string|null>(null),[renameText,setRenameText]=useState("");
+  const [renamingLayer,setRenamingLayer]=useState<string|null>(null),[renameText,setRenameText]=useState(""),[newGroupName,setNewGroupName]=useState("");
   const [personalName,setPersonalName]=useState(""),[personalScope,setPersonalScope]=useState<"all"|"current">("all");
   const [cropLayer,setCropLayer]=useState<{slideId:string;id:string}|null>(null);
   const exportAbort=useRef<AbortController|null>(null);
@@ -1094,7 +1095,7 @@ export default function App() {
   function restoreOriginal(){
     if(!slide)return;
     if(selectedLayer&&isImageLayer(selectedLayer)&&selectedLayer.originalAssetId){
-      mutate(d=>({...d,slides:d.slides.map(s=>s.id!==slide.id?s:{...s,floating:s.floating.map(l=>l.id===selectedLayer.id&&isImageLayer(l)&&l.originalAssetId?{...l,assetId:l.originalAssetId,originalAssetId:undefined}:l)})}));
+      mutate(d=>({...d,slides:d.slides.map(s=>s.id!==slide.id?s:{...s,floating:s.floating.map(l=>l.id===selectedLayer.id&&isImageLayer(l)&&l.originalAssetId?{...l,assetId:l.originalAssetId,originalAssetId:undefined,frame:l.originalFrame??l.frame,mask:l.originalMask??l.mask,originalFrame:undefined,originalMask:undefined}:l)})}));
     }else if(selection?.kind==="photo"&&slide.photo.originalAssetId){
       mutate(d=>cmd.updatePhoto(d,slide.id,{assetId:slide.photo.originalAssetId,originalAssetId:undefined}));
     }
@@ -1117,7 +1118,7 @@ export default function App() {
       const page=draftRef.current.slides.find(s=>s.id===target.slideId)!;
       const original=replace.kind==="layer"?page.floating.find(l=>l.id===replace.id&&isImageLayer(l)):page.photo;
       if(!original||!("assetId" in original)||original.assetId!==replace.assetId)throw Error("원본 사진이 변경되었습니다.");
-      mutate(d=>{const withMedia=cmd.addMedia(d,[media]);return {...withMedia,slides:withMedia.slides.map(s=>s.id!==target.slideId?s:replace.kind==="photo"?{...s,photo:{...s.photo,assetId:media.id,originalAssetId:s.photo.originalAssetId??replace.assetId}}:{...s,floating:s.floating.map(l=>isImageLayer(l)&&l.id===replace.id?{...l,assetId:media.id,originalAssetId:l.originalAssetId??replace.assetId}:l)})};});
+      mutate(d=>{const withMedia=cmd.addMedia(d,[media]);return {...withMedia,slides:withMedia.slides.map(s=>s.id!==target.slideId?s:replace.kind==="photo"?{...s,photo:{...s.photo,assetId:media.id,originalAssetId:s.photo.originalAssetId??replace.assetId}}:{...s,floating:s.floating.map(l=>isImageLayer(l)&&l.id===replace.id?{...l,assetId:media.id,originalAssetId:l.originalAssetId??replace.assetId,originalFrame:l.originalAssetId?l.originalFrame:l.frame,originalMask:l.originalAssetId?l.originalMask:l.mask,frame:l.frame?{...l.frame,cutout:true}:undefined,mask:undefined}:l)})};});
       setCutoutTarget(null);selectFrameElement(target.slideId,replace.kind==="layer"?{kind:"layer",id:replace.id!}:{kind:"photo"});toast("원본을 보존하고 누끼를 적용했습니다.");return;
     }
     mutate(d=>cmd.addFloatingElement(cmd.addMedia(d,[media]),target.slideId,{
@@ -1959,7 +1960,7 @@ export default function App() {
               {draft.slides.map((page,i)=>{
                 const active=page.id===slide.id;
                 return <section key={page.id} data-workspace-frame={page.id} data-slide-index={i+1} className={"workspace-artboard"+(active?" active-artboard":"")} style={{width:1080*scale,...(viewMode==="free"?{left:24+freePoint(page.id,i).x*scale,top:24+freePoint(page.id,i).y*scale}:{})}} aria-label={"프레임 "+(i+1)}>
-                  <button className="artboard-label" aria-label={"프레임 "+(i+1)+" 선택"} aria-pressed={active} onPointerDown={e=>{if(viewMode!=="free"||e.button!==0||tool==="hand"||spacePan)return;const start=freePoint(page.id,i),x=e.clientX,y=e.clientY;let moved=false;const move=(ev:PointerEvent)=>{if(Math.abs(ev.clientX-x)+Math.abs(ev.clientY-y)<4&&!moved)return;moved=true;setFreePositions(p=>({...p,[page.id]:{x:Math.max(0,start.x+(ev.clientX-x)/scale),y:Math.max(0,start.y+(ev.clientY-y)/scale)}}));};const stop=()=>{window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",stop);window.removeEventListener("pointercancel",stop);};window.addEventListener("pointermove",move);window.addEventListener("pointerup",stop);window.addEventListener("pointercancel",stop);}} onClick={()=>selectSlide(page.id,false)} onDoubleClick={()=>{selectSlide(page.id,false);fitView("focus");}}>
+                  <button className="artboard-label" aria-label={"프레임 "+(i+1)+" 선택"} aria-pressed={active} onPointerDown={e=>{if(viewMode!=="free"||e.button!==0||tool==="hand"||spacePan)return;const start=freePoint(page.id,i),x=e.clientX,y=e.clientY;let moved=false;const move=(ev:PointerEvent)=>{if(Math.abs(ev.clientX-x)+Math.abs(ev.clientY-y)<4&&!moved)return;moved=true;setFreePositions(p=>({...p,[page.id]:{x:Math.max(0,start.x+(ev.clientX-x)/scale),y:Math.max(0,start.y+(ev.clientY-y)/scale)}}));};const stop=()=>{window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",stop);window.removeEventListener("pointercancel",stop);if(moved)setFreePositions(p=>{try{localStorage.setItem("carousel-frame-layout:"+draft.id,JSON.stringify(p));}catch{}return p;});};window.addEventListener("pointermove",move);window.addEventListener("pointerup",stop);window.addEventListener("pointercancel",stop);}} onClick={()=>selectSlide(page.id,false)} onDoubleClick={()=>{selectSlide(page.id,false);fitView("focus");}}>
                     <span>{String(i+1).padStart(2,"0")}</span><span>{layoutNames[page.layout]}</span><span className="artboard-size">1080 × {draft.height}</span>
                   </button>
                   <div className="canvas-frame" style={{width:1080*scale,height:draft.height*scale}} onPointerDown={e=>{if(activeFrameRef.current!==page.id&&!(e.target as HTMLElement).closest("[data-element]"))selectFrameElement(page.id,null);}}>
@@ -2033,7 +2034,7 @@ export default function App() {
                 </div>}
                 <div className="property-inline"><button className="button secondary" disabled={movableLayers.length<3} onClick={()=>distributeBulk("x")}>가로 간격 균등</button><button className="button secondary" disabled={movableLayers.length<3} onClick={()=>distributeBulk("y")}>세로 간격 균등</button></div>
               </Section>
-              <Section title="선택 레이어"><div className="group-actions"><button className="button secondary" onClick={()=>mutate(d=>groupLayers(d,slide.id,movableLayers.map(l=>l.id),"그룹"))} disabled={movableLayers.length<2}><Layers size={14}/> 그룹 만들기</button><button className="button secondary" onClick={()=>mutate(d=>ungroupLayers(d,slide.id,multiIds))} disabled={!multiLayers.some(l=>l.groupId)}>그룹 해제</button></div><p className="layer-control-note">Shift로 선택을 추가·해제합니다. 선택한 레이어는 함께 이동할 수 있습니다. 잠금·숨김 레이어는 변경하지 않습니다.</p><button className="button danger full" disabled={!movableLayers.length} onClick={removeBulk}><Trash2 size={15}/> 선택 레이어 삭제</button></Section>
+              <Section title="선택 레이어"><label className="group-name-label">그룹 이름<input value={newGroupName} placeholder="그룹" onChange={e=>setNewGroupName(e.target.value)}/></label><div className="group-actions"><button className="button secondary" onClick={()=>{mutate(d=>groupLayers(d,slide.id,movableLayers.map(l=>l.id),newGroupName||"그룹"));setNewGroupName("");}} disabled={movableLayers.length<2}><Layers size={14}/> 그룹 만들기</button><button className="button secondary" onClick={()=>mutate(d=>ungroupLayers(d,slide.id,multiIds))} disabled={!multiLayers.some(l=>l.groupId)}>그룹 해제</button></div><p className="layer-control-note">Shift로 선택을 추가·해제합니다. 선택한 레이어는 함께 이동할 수 있습니다. 잠금·숨김 레이어는 변경하지 않습니다.</p><button className="button danger full" disabled={!movableLayers.length} onClick={removeBulk}><Trash2 size={15}/> 선택 레이어 삭제</button></Section>
             </> : rightTab==="edit"&&selectedLayer ? (
               <>
                 <div className="selected-inspector-head">

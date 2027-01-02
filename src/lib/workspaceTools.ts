@@ -1,6 +1,7 @@
 import {uid,blankSlide,baseTextStyle,isImageLayer,type Draft,type Slide,type FloatingElement,type TextLayer,type TextStyle,type Field} from "../types/schema";
 import * as cmd from "../store/commands";
-import {reflowOpinionSlide} from "./opinionLayout";
+import {parseHex} from "./color";
+import {resolvedFieldStyle} from "./textStyle";
 
 export type LayerBlock={key:string;name?:string;members:FloatingElement[];manual?:boolean};
 export function layerBlocks(layers:FloatingElement[]):LayerBlock[]{
@@ -78,5 +79,27 @@ export function slideWarnings(s:Slide,urls:Record<string,string>):string[]{
   if(!texts.some(t=>t.text.trim()&&!placeholder.test(t.text.trim())))warnings.push("내용 없음");
   if(s.floating.some(l=>isImageLayer(l)&&!l.hidden&&(!l.assetId||!urls[l.assetId])))warnings.push("사진 미입력 또는 누락");
   if(s.photo.assetId&&!urls[s.photo.assetId])warnings.push("사진 누락");
+  // Only report contrast where the underlying fill can be established.
+  const contrast=(fg:string,bg:string,opacity=1)=>{
+    const f=parseHex(fg),b=parseHex(bg);if(!f||!b||b.a<.99)return null;
+    const channel=(n:number)=>n/255<=.04045?n/255/12.92:Math.pow((n/255+.055)/1.055,2.4);
+    const lum=(r:number,g:number,b:number)=>.2126*channel(r)+.7152*channel(g)+.0722*channel(b);
+    const a=f.a*opacity, fl=lum(f.r*a+b.r*(1-a),f.g*a+b.g*(1-a),f.b*a+b.b*(1-a)), bl=lum(b.r,b.g,b.b);
+    return (Math.max(fl,bl)+.05)/(Math.min(fl,bl)+.05);
+  };
+  const low=(color:string,bg:string,size:number,weight:number,opacity=1)=>{const ratio=contrast(color,bg,opacity);return ratio!==null&&ratio<(size>=32||(size>=25&&weight>=700)?3:4.5);};
+  let contrastWarning=false;
+  if(s.layout!=="freeform"&&s.layout!=="full-bg"&&!s.floating.some(l=>!l.hidden)){
+    contrastWarning=(["title","body","subtitle","keyword"] as const).some(f=>{const st=resolvedFieldStyle(s,f);return !!s.content[f].trim()&&low(st.color,s.style.background,st.fontSize,st.fontWeight);});
+  }else if(s.layout==="freeform")for(let i=0;i<s.floating.length;i++){
+    const l=s.floating[i];if(l.kind!=="text"||l.hidden||!l.text.trim()||l.rotation!==0)continue;
+    let bg=s.style.background,known=true;
+    for(const b of s.floating.slice(0,i)){
+      if(b.hidden||b.x>=l.x+l.width||b.x+b.width<=l.x||b.y>=l.y+l.height||b.y+b.height<=l.y)continue;
+      if(b.kind==="shape"&&b.shape.kind==="rectangle"&&b.rotation===0&&b.opacity===1&&!b.shape.artwork&&b.x<=l.x&&b.y<=l.y&&b.x+b.width>=l.x+l.width&&b.y+b.height>=l.y+l.height){bg=b.shape.fill;known=true;}else known=false;
+    }
+    if(known&&low(l.textStyle.color,bg,l.textStyle.fontSize,l.textStyle.fontWeight,l.opacity)){contrastWarning=true;break;}
+  }
+  if(contrastWarning)warnings.push("텍스트 대비 부족 가능성");
   return warnings;
 }

@@ -114,6 +114,8 @@ export type ImageLayer = LayerGeometry & {
   crop?: Crop;
   /** An empty assetId is a native, replaceable photo frame. */
   frame?: { background: string; borderColor: string; borderWidth: number; radius: number; cutout?: boolean };
+  originalFrame?: ImageLayer["frame"];
+  originalMask?: PhotoMask;
   /** Crop to a particular photo in a bundled image without exposing its surrounding art. */
   sourceRegion?: SourceRegion;
   mask?: PhotoMask;

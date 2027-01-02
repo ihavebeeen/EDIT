@@ -53,7 +53,7 @@ function Sprite({file,index,count}:{file:string;index:number;count:number}){
 // templates have no build-time previews; render only a visible selected page.
 function CustomPage({info,index}:{info:TemplateInfo;index:number}){
   const ref=useRef<HTMLSpanElement>(null);
-  const [preview,setPreview]=useState<{slide:Slide;urls:Record<string,string>}|null>(null);
+  const [preview,setPreview]=useState<{slide:Slide;height:number;urls:Record<string,string>}|null>(null);
   const [scale,setScale]=useState(0.15);
   useEffect(()=>{const el=ref.current;if(!el)return;const resize=()=>setScale(el.clientWidth/1080);resize();const ro=new ResizeObserver(resize);ro.observe(el);return()=>ro.disconnect();},[]);
   useEffect(()=>{
@@ -64,7 +64,7 @@ function CustomPage({info,index}:{info:TemplateInfo;index:number}){
       try {
         const d=await loadPenpotTemplate(info,[index]);
         urls=await loadUrls(d);
-        if(active)setPreview({slide:d.slides[0],urls});
+        if(active)setPreview({slide:d.slides[0],height:d.height,urls});
         else Object.values(urls).filter(Boolean).forEach(URL.revokeObjectURL);
       }catch{/* Original file remains editable even if preview could not load. */}
     };
@@ -74,7 +74,7 @@ function CustomPage({info,index}:{info:TemplateInfo;index:number}){
     if(observer)observer.observe(el);else void load();
     return()=>{active=false;observer?.disconnect();Object.values(urls).filter(Boolean).forEach(URL.revokeObjectURL);};
   },[info,index]);
-  return <span ref={ref} className="gallery-art gallery-custom" aria-hidden="true">{preview?<span className="gallery-custom-canvas" style={{transform:`scale(${scale})`}}><SlideCanvas slide={preview.slide} height={1350} urls={preview.urls}/></span>:<LayoutTemplate size={26}/>}</span>;
+  return <span ref={ref} className="gallery-art gallery-custom" aria-hidden="true">{preview?<span className="gallery-custom-canvas" style={{transform:`scale(${scale})`}}><SlideCanvas slide={preview.slide} height={preview.height} urls={preview.urls}/></span>:<LayoutTemplate size={26}/>}</span>;
 }
 type Props={
   initialTab:"all"|TemplateRef["source"];initialTheme?:TemplateRef;initialMode:ApplyMode;

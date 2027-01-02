@@ -3066,3 +3066,5 @@ html { -webkit-text-size-adjust: 100%; }
  .studio-workspace .workspace-view-select {max-width:72px;font-size:10px;}
  .studio-workspace .font-search-panel{position:fixed;bottom:20px;top:auto;right:12px;max-width:calc(100vw - 24px);}
 }
+.group-name-label {display:flex;align-items:center;gap:8px;font-size:11px;color:#667264;}
+.group-name-label input {flex:1;min-width:0;background:#f4f6f2;border:1px solid #dce2d9;border-radius:4px;padding:4px 6px;font-size:12px;}

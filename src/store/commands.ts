@@ -329,6 +329,7 @@ export const updatePhoto = (d: Draft, id: string, p: Partial<Photo>) =>
     ...s,
     photo: {
       ...s.photo,
+      ...(p.assetId&&p.assetId!==s.photo.assetId&&!("originalAssetId" in p)?{originalAssetId:undefined}:{}),
       ...p,
       x: Math.max(0, Math.min(100, rounded(p.x ?? s.photo.x))),
       y: Math.max(0, Math.min(100, rounded(p.y ?? s.photo.y))),
@@ -505,5 +506,5 @@ export function placeAsset(
 export const replaceImageLayer = (d: Draft, slideId: string, layerId: string, media: Media): Draft =>
   change(addMedia(d,[media]),slideId,s=>replaceOpinionPhoto(s,layerId,media,d.height)??({...s,floating:s.floating.map(l=>
     l.id===layerId&&isImageLayer(l)&&!l.locked&&!l.hidden
-      ? {...l,assetId:media.id,crop:{...defaultCrop,fit:l.frame?.cutout?"contain":"cover"},sourceRegion:undefined} : l
+      ? {...l,assetId:media.id,originalAssetId:undefined,originalFrame:undefined,originalMask:undefined,crop:{...defaultCrop,fit:l.frame?.cutout?"contain":"cover"},sourceRegion:undefined} : l
   )}));

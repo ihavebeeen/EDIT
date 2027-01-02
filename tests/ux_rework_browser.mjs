@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {chromium} from "playwright";
-import {mkdirSync} from "node:fs";
+import {mkdirSync,readFileSync} from "node:fs";
+import {PNG} from "pngjs";
 const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
 const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});
 const errors=[];page.on("pageerror",e=>errors.push(e.message));mkdirSync("browser-qa",{recursive:true});
@@ -32,5 +33,18 @@ try{
  await btn("구도 검토").click();await visible(page.locator(".composition-review"));await btn("흑백 구도").click();await shot("06-review");await page.keyboard.press("Escape");
  await btn("내보내기").click();await visible(page.locator(".export-thumb-grid"));await btn("현재 페이지").click();assert.equal(await page.locator(".export-thumb-grid button[aria-pressed=true]").count(),1);await btn("전체 선택",page.locator(".modal")).click();assert.equal(await page.locator(".export-thumb-grid button[aria-pressed=true]").count(),count);await shot("07-export");await page.keyboard.press("Escape");
  await page.setViewportSize({width:513,height:740});await visible(page.locator(".mobile-navigation"));const h=await page.locator(".canvas-viewport").evaluate(el=>el.clientHeight);await btn("레이어",page.locator(".mobile-navigation")).click();await visible(left.locator(".left-layers"));const h2=await page.locator(".canvas-viewport").evaluate(el=>el.clientHeight);assert(Math.abs(h-h2)<10,JSON.stringify({h,h2}));await shot("08-mobile");
+ await page.setViewportSize({width:1440,height:900});await btn("템플릿 선택",page.locator(".workspace-toolbar")).click();
+ const gallery=page.locator(".template-gallery");await visible(gallery);if(await gallery.getByRole("button",{name:"모든 템플릿",exact:true}).isVisible())await gallery.getByRole("button",{name:"모든 템플릿",exact:true}).click();
+ await btn("사견형",gallery).click();await gallery.getByRole("radio",{name:"새 초안"}).check();await gallery.locator(".page-design-card").nth(4).click();await btn("1장 열기",gallery).click();await gallery.waitFor({state:"detached",timeout:120000});
+ await page.locator(".busy-overlay").waitFor({state:"detached"});await page.getByRole("button",{name:"프레임 1 선택",exact:true}).click();
+ const photoRow=left.locator(".layer-row").filter({hasText:"사견 사진"});await photoRow.click();
+ const canvasImage=frames.first().locator(".layer-image-crop img").first(),original=await canvasImage.getAttribute("src");assert(original.includes("station.jpg"));
+ await btn("캔버스에서 크롭 편집",right).click();await visible(page.locator(".cropping-layer"));await page.keyboard.press("Escape");assert.equal(await page.locator(".cropping-layer").count(),0);
+ await btn("이미지 누끼 작업실 열기",right).click();const studio=page.getByRole("dialog",{name:"이미지 누끼 작업실"});await visible(studio);await visible(studio.getByRole("img",{name:"누끼 원본"}));assert.equal(await studio.getByLabel("누끼 적용 방식").inputValue(),"replace");await shot("09-source-prefilled");
+ await page.waitForFunction(()=>/사진에서 남길 대상을 클릭하세요|실패|실행하지 못했습니다/.test(document.querySelector(".cutout-model-status")?.textContent||""),{},{timeout:300000});assert.match(await studio.locator(".cutout-model-status").innerText(),/사진에서 남길 대상을 클릭하세요/);
+ const stage=studio.locator(".cutout-image"),b=await stage.boundingBox();await stage.click({position:{x:b.width*.46,y:b.height*.53}});await studio.locator(".cutout-candidates button").first().waitFor({timeout:120000});
+ await studio.getByLabel("누끼 사진 효과").selectOption("halftone");await visible(studio.locator(".cutout-result"));await shot("10-halftone");
+ const downloading=page.waitForEvent("download",{timeout:90000});await btn("투명 PNG 저장",studio).click();const downloaded=await downloading;await downloaded.saveAs("browser-qa/source-halftone.png");const png=PNG.sync.read(readFileSync("browser-qa/source-halftone.png"));let clear=0,solid=0,colored=0;for(let i=0;i<png.data.length;i+=4){const a=png.data[i+3];if(a===0)clear++;if(a>250){solid++;if(png.data[i]!==png.data[i+1]||png.data[i]!==png.data[i+2])colored++;}}assert(clear>0&&solid>0&&colored===0,JSON.stringify({clear,solid,colored}));
+ await btn("기존 사진 교체",studio).click();await studio.waitFor({state:"detached",timeout:90000});assert.notEqual(await canvasImage.getAttribute("src"),original);await shot("11-replaced");await btn("원본 사진 복원",right).click();assert.equal(await canvasImage.getAttribute("src"),original);await shot("12-restored");
  assert.deepEqual(errors,[]);console.log("UX rework: tree, grid/free, font/color, script, batch, local preset, review, export range, mobile PASS");
 }finally{await browser.close();}
