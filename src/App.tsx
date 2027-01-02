@@ -2,11 +2,14 @@ import {
   useState,
   useMemo,
   useEffect,
+  useLayoutEffect,
   useRef,
   useCallback,
   type ReactNode,
+  type CSSProperties,
   type ChangeEvent,
   type DragEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
   AlignLeft,
@@ -18,6 +21,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  MousePointer2, Hand, Minus, PanelLeft, PanelRightClose, PanelLeftClose, Square, Rows3, ZoomIn, ZoomOut, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignStartVertical, AlignCenterVertical, AlignEndVertical,
   CloudOff, CloudDownload,
   Copy,
   Download,
@@ -224,8 +228,23 @@ export default function App() {
     [exportFile, setExportFile] = useState<ExportFile | null>(null),
     [busy, setBusy] = useState(""),
     [dragOver, setDragOver] = useState(false),
-    [scale, setScale] = useState(0.4),
-    [zoom, setZoom] = useState(100);
+    [scale, setScale] = useState(0.23),
+    [zoomMode, setZoomMode] = useState<"overview" | "focus" | "all" | "manual">("overview"),
+    [seamless,setSeamless]=useState(false),
+    [tool,setTool]=useState<"select"|"hand">("select"),
+    [spacePan,setSpacePan]=useState(false),
+    [isPanning,setIsPanning]=useState(false),
+    [leftWidth,setLeftWidth]=useState(246),
+    [rightWidth,setRightWidth]=useState(304),
+    [leftCollapsed,setLeftCollapsed]=useState(false),
+    [rightCollapsed,setRightCollapsed]=useState(false);
+  const [multiIds,setMultiIds]=useState<string[]>([]);
+  const multiRef=useRef<string[]>([]);
+  const scaleRef=useRef(scale), activeFrameRef=useRef(selectedId), selectionRef=useRef(selection);
+  scaleRef.current=scale; activeFrameRef.current=selectedId; selectionRef.current=selection;
+  const zoomAnchor=useRef<{id:string;u:number;v:number;x:number;y:number}|null>(null);
+  const focusRequest=useRef<string|null>(null);
+  const panRef=useRef<{id:number;x:number;y:number;scrollX:number;scrollY:number}|null>(null);
   const [richSelection, setRichSelection] = useState<{ draftId: string; slideId: string; kind: "field" | "layer"; id: string; range: TextRange } | null>(null);
   const [fitResult, setFitResult] = useState<{ id: string; size: number; overflow: boolean } | null>(null);
   const [hasCopiedLayer, setHasCopiedLayer] = useState(false);
@@ -350,6 +369,8 @@ export default function App() {
     transaction.current = null;
     updateHist();
     install(d);
+    setZoomMode("overview");setTool("select");setSpacePan(false);zoomAnchor.current=null;
+    focusRequest.current=d.slides[0]?.id??null;activeFrameRef.current=d.slides[0]?.id??"";
     setSelectedId(d.slides[0]?.id ?? "");
     setSelection(null);
     setRichSelection(null);
@@ -465,65 +486,162 @@ export default function App() {
       setRichSelection(null);
     }
   }, [draft, selectedId]);
-  useEffect(() => {
-    if (!viewport.current || !draft) return;
-    const element = viewport.current;
-    const resize = () => {
-      const computed = getComputedStyle(element);
-      const mobile = matchMedia("(max-width: 950px)").matches;
-      const w = element.clientWidth - (mobile ? parseFloat(computed.paddingLeft) + parseFloat(computed.paddingRight) : 48),
-        h = element.clientHeight - (mobile ? parseFloat(computed.paddingTop) + parseFloat(computed.paddingBottom) : 42);
-      setScale(
-        Math.max(0.08, Math.min(w / 1080, h / draft.height) * (zoom / 100)),
-      );
-    };
-    resize();
-    const ro = new ResizeObserver(resize);
-    ro.observe(element);
-    return () => ro.disconnect();
-  }, [draft?.height, zoom, !!draft]);
-  function selectSlide(id: string) {
-    end();
-    setSelectedId(id);
-    setSelection(null);
-    setRichSelection(null);
-    setRightTab("design");
+  const draftId = draft?.id, activeSlideId = slide?.id, slideCount=draft?.slides.length??0;
+  const frameKey=JSON.stringify(draft?.slides.map(s=>s.id)??[]);
+  const frameGap=seamless?0:24;
+  const findFrame=useCallback((id:string)=>viewport.current?.querySelector<HTMLElement>(`[data-workspace-frame="${CSS.escape(id)}"]`),[]);
+  function scrollFrameIntoView(id:string,center=false) {
+    const el=viewport.current,frame=findFrame(id);
+    if(!el||!frame)return;
+    const f=frame.getBoundingClientRect(),v=el.getBoundingClientRect();
+    if(center||f.left<v.left||f.right>v.right)el.scrollLeft+=(f.left+f.width/2)-(v.left+v.width/2);
+    if(center||f.top<v.top||f.bottom>v.bottom)el.scrollTop+=(f.top+f.height/2)-(v.top+v.height/2);
   }
-  const selectElement = useCallback((s: Selection, panel?: RightTab) => {
-    setRichSelection(previous => previous && s && s.kind !== "photo" && s.kind === previous.kind && s.id === previous.id ? previous : null);
-    setSelection(s);
-    if(s) setRightTab(panel??"edit");
-    else setRightTab(prev=>prev==="edit"?"design":prev);
-  }, []);
-  useEffect(()=>{if(inspectorScroll.current)inspectorScroll.current.scrollTop=0;},[rightTab,selection?.kind,selection?.kind==="layer"||selection?.kind==="field"?selection.id:undefined]);
-  const draftId = draft?.id, activeSlideId = slide?.id;
-  const rememberTextRange = useCallback((target: { kind: "field" | "layer"; id: string }, range: TextRange) => {
-    if (!draftId || !activeSlideId) return;
-    setRichSelection(prev => prev?.draftId === draftId && prev.slideId === activeSlideId &&
-      prev.kind === target.kind && prev.id === target.id && sameJson(prev.range, range)
-      ? prev : { draftId, slideId: activeSlideId, ...target, range });
-  }, [draftId, activeSlideId]);
-  const canvasHandlers = useMemo<CanvasHandlers | undefined>(() => {
-    if (!activeSlideId || !draftId) return undefined;
-    // An in-flight gesture must never write into another draft after switching.
-    const edit = (fn: Change) => {
-      if (draftRef.current?.id === draftId) mutate(fn);
+  function calcFit(mode:"overview"|"focus"|"all") {
+    const el=viewport.current, d=draftRef.current;
+    if(!el||!d)return .23;
+    const narrow=el.clientWidth<580;
+    const n=mode==="focus"?1:mode==="all"?d.slides.length:Math.min(d.slides.length,narrow?2:3);
+    const pad=narrow?24:48;
+    const w=Math.max(40,el.clientWidth-pad-frameGap*(n-1)),h=Math.max(50,el.clientHeight-62);
+    // Workspace scale is the actual pixel ratio, not a percentage of a hidden fit.
+    return Math.min(1.5,Math.max(.025,Math.min(w/(1080*Math.max(1,n)),h/d.height)));
+  }
+  function fitView(mode:"overview"|"focus"|"all"){
+    zoomAnchor.current=null;
+    setZoomMode(mode);
+    const next=calcFit(mode);
+    setScale(next);
+    if(mode==="focus"){focusRequest.current=activeFrameRef.current;requestAnimationFrame(()=>scrollFrameIntoView(activeFrameRef.current,true));}
+    else {focusRequest.current=null;requestAnimationFrame(()=>{const el=viewport.current;if(el){el.scrollLeft=0;el.scrollTop=0;}});}
+  }
+  useLayoutEffect(()=>{
+    if(!viewport.current||!draftId)return;
+    const el=viewport.current;
+    const resize=()=>{if(zoomMode!=="manual")setScale(calcFit(zoomMode));};
+    resize();
+    const ro=new ResizeObserver(resize);ro.observe(el);return()=>ro.disconnect();
+  },[draftId,draft?.height,slideCount,zoomMode,frameGap]);
+  useLayoutEffect(()=>{
+    const el=viewport.current,anchor=zoomAnchor.current;
+    if(el&&anchor){
+      zoomAnchor.current=null;
+      const canvas=findFrame(anchor.id)?.querySelector<HTMLElement>(".canvas-frame");
+      if(canvas){const r=canvas.getBoundingClientRect();el.scrollLeft+=r.left+r.width*anchor.u-anchor.x;el.scrollTop+=r.top+r.height*anchor.v-anchor.y;}
+    }
+    if(focusRequest.current){
+      const id=focusRequest.current;
+      if(findFrame(id)){focusRequest.current=null;scrollFrameIntoView(id,zoomMode==="focus");}
+    }
+  },[scale,frameKey,selectedId,zoomMode,seamless]);
+  const setActualZoom=useCallback((value:number,clientX?:number,clientY?:number)=>{
+    const el=viewport.current;
+    if(!el)return;
+    const next=Math.min(2,Math.max(.025,value));
+    if(Math.abs(next-scaleRef.current)<.00001)return;
+    const r=el.getBoundingClientRect(),x=clientX??r.left+r.width/2,y=clientY??r.top+r.height/2;
+    const frames=Array.from(el.querySelectorAll<HTMLElement>("[data-workspace-frame]"));
+    const closest=frames.map(f=>({f,r:f.querySelector(".canvas-frame")!.getBoundingClientRect()})).sort((a,b)=>Math.abs(a.r.left+a.r.width/2-x)-Math.abs(b.r.left+b.r.width/2-x))[0];
+    if(closest)zoomAnchor.current={id:closest.f.dataset.workspaceFrame!,u:(x-closest.r.left)/closest.r.width,v:(y-closest.r.top)/closest.r.height,x,y};
+    setZoomMode("manual");setScale(next);scaleRef.current=next;
+  },[]);
+  useEffect(()=>{
+    const el=viewport.current;if(!el)return;
+    const wheel=(e:WheelEvent)=>{
+      if(e.ctrlKey||e.metaKey){e.preventDefault();setActualZoom(scaleRef.current*Math.exp(-e.deltaY*.0025),e.clientX,e.clientY);}
+      else if(el.scrollWidth>el.clientWidth+2&&el.scrollHeight<=el.clientHeight+2&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){e.preventDefault();el.scrollLeft+=e.deltaY;}
     };
-    return {
-      select: selectElement, begin, end,
-      field: (field, text) => edit(d => cmd.updateSlideContent(d, activeSlideId, { [field]: text })),
-      offset: (field, point) => edit(d => cmd.setElementOffset(d, activeSlideId, field, point)),
-      layer: (id, patch) => edit(d => cmd.updateFloatingElement(d, activeSlideId, id, patch)),
-      textRange: rememberTextRange,
-      fitResult: (id, size, overflow) => setFitResult(prev => prev?.id === id && prev.size === size && prev.overflow === overflow ? prev : {id, size, overflow}),
-      textLayer: (id, text) => edit(d => cmd.updateTextLayer(d, activeSlideId, id, text)),
-      photo: (x, y) => edit(d => cmd.updatePhoto(d, activeSlideId, { x, y })),
-      replacePhotoFrame:id=>{
-        frameTarget.current={draftId,slideId:activeSlideId,layerId:id};
-        frameInput.current?.click();
-      },
+    el.addEventListener("wheel",wheel,{passive:false});return()=>el.removeEventListener("wheel",wheel);
+  },[draftId,setActualZoom]);
+  useEffect(()=>{
+    const down=(e:KeyboardEvent)=>{
+      if(isEditing(e.target)||modal||cutoutTarget||busy)return;
+      if(e.code==="Space"){e.preventDefault();setSpacePan(true);return;}
+      if(e.ctrlKey||e.metaKey||e.altKey)return;
+      if(e.key.toLowerCase()==="v")setTool("select");
+      if(e.key.toLowerCase()==="h")setTool("hand");
+      if(e.key.toLowerCase()==="t"&&activeFrameRef.current){e.preventDefault();setTool("select");const id=uid(),sid=activeFrameRef.current;mutate(d=>cmd.addTextLayer(d,sid,id));selectFrameElement(sid,{kind:"layer",id});}
+      if(e.key==="Escape"){setTool("select");setSpacePan(false);}
+      if(e.key==="1"&&e.shiftKey){e.preventDefault();fitView("all");}
+      if(e.key==="2"&&e.shiftKey){e.preventDefault();fitView("focus");}
+      if(e.key==="+"||e.key==="="){e.preventDefault();setActualZoom(scaleRef.current*1.2);}
+      if(e.key==="-"){e.preventDefault();setActualZoom(scaleRef.current/1.2);}
     };
-  }, [draftId, activeSlideId, mutate, selectElement, begin, end, rememberTextRange]);
+    const up=(e:KeyboardEvent)=>{if(e.code==="Space")setSpacePan(false);};
+    const blur=()=>{setSpacePan(false);setIsPanning(false);panRef.current=null;};
+    window.addEventListener("keydown",down);window.addEventListener("keyup",up);window.addEventListener("blur",blur);
+    return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);window.removeEventListener("blur",blur);};
+  },[modal,cutoutTarget,busy,frameGap,draftId,setActualZoom]);
+  function panStart(e:ReactPointerEvent<HTMLDivElement>){
+    if(e.button!==1&&!(e.button===0&&(tool==="hand"||spacePan)))return;
+    e.preventDefault();e.stopPropagation();
+    const el=e.currentTarget;panRef.current={id:e.pointerId,x:e.clientX,y:e.clientY,scrollX:el.scrollLeft,scrollY:el.scrollTop};
+    try{el.setPointerCapture(e.pointerId);}catch{}setIsPanning(true);
+  }
+  function panMove(e:ReactPointerEvent<HTMLDivElement>){
+    const p=panRef.current;if(!p||p.id!==e.pointerId)return;
+    e.preventDefault();e.stopPropagation();e.currentTarget.scrollLeft=p.scrollX-(e.clientX-p.x);e.currentTarget.scrollTop=p.scrollY-(e.clientY-p.y);
+  }
+  function panEnd(e:ReactPointerEvent<HTMLDivElement>){
+    if(panRef.current?.id!==e.pointerId)return;
+    e.stopPropagation();panRef.current=null;setIsPanning(false);try{e.currentTarget.releasePointerCapture(e.pointerId);}catch{}
+  }
+  function resizeSide(e:ReactPointerEvent<HTMLDivElement>,side:"left"|"right"){
+    e.preventDefault();const start=e.clientX,w=side==="left"?leftWidth:rightWidth,handle=e.currentTarget;
+    try{handle.setPointerCapture(e.pointerId);}catch{}
+    const move=(ev:PointerEvent)=>{const max=Math.max(210,Math.min(440,window.innerWidth-(side==="left"?rightCollapsed?0:rightWidth:leftCollapsed?0:leftWidth)-330));const next=Math.max(200,Math.min(max,w+(ev.clientX-start)*(side==="left"?1:-1)));(side==="left"?setLeftWidth:setRightWidth)(next);};
+    const stop=()=>{handle.removeEventListener("pointermove",move);handle.removeEventListener("pointerup",stop);handle.removeEventListener("pointercancel",stop);};
+    handle.addEventListener("pointermove",move);handle.addEventListener("pointerup",stop);handle.addEventListener("pointercancel",stop);
+  }
+  const selectFrameElement=useCallback((id:string,s:Selection,panel?:RightTab,keepMulti=false)=>{
+    if(activeFrameRef.current!==id){end();activeFrameRef.current=id;setSelectedId(id);keepMulti=false;}
+    if(!keepMulti){const next=s?.kind==="layer"?[s.id]:[];multiRef.current=next;setMultiIds(next);}
+    setRichSelection(previous=>previous&&previous.slideId===id&&s&&s.kind!=="photo"&&s.kind===previous.kind&&s.id===previous.id?previous:null);
+    selectionRef.current=s;setSelection(s);
+    setRightTab(s?(panel??"edit"):"design");
+  },[end]);
+  const pickFrameLayer=useCallback((frameId:string,layerId:string,extend:boolean)=>{
+    const same=activeFrameRef.current===frameId;
+    const current=same?multiRef.current:[];
+    const next=extend?(current.includes(layerId)?current.filter(x=>x!==layerId):[...current,layerId]):current.includes(layerId)?current:[layerId];
+    selectFrameElement(frameId,next.length?{kind:"layer",id:next.includes(layerId)?layerId:next[next.length-1]}:null,undefined,same);
+    multiRef.current=next;setMultiIds(next);
+    return next;
+  },[selectFrameElement]);
+  useEffect(()=>{if(!selection||selection.kind!=="layer"){if(multiRef.current.length){multiRef.current=[];setMultiIds([]);}}},[selection]);
+  function selectSlide(id:string,focus=true){
+    end();selectFrameElement(id,null);
+    if(focus){focusRequest.current=id;requestAnimationFrame(()=>scrollFrameIntoView(id,true));}
+  }
+  const selectElement=useCallback((s:Selection,panel?:RightTab)=>selectFrameElement(activeFrameRef.current,s,panel),[selectFrameElement]);
+  useEffect(()=>{if(inspectorScroll.current)inspectorScroll.current.scrollTop=0;},[selectedId,rightTab,selection?.kind,selection?.kind==="layer"||selection?.kind==="field"?selection.id:undefined]);
+  const rememberFrameRange=useCallback((id:string,target:{kind:"field"|"layer";id:string},range:TextRange)=>{
+    if(!draftId||activeFrameRef.current!==id)return;
+    setRichSelection(prev=>prev?.draftId===draftId&&prev.slideId===id&&prev.kind===target.kind&&prev.id===target.id&&sameJson(prev.range,range)?prev:{draftId,slideId:id,...target,range});
+  },[draftId]);
+  const rememberTextRange=useCallback((target:{kind:"field"|"layer";id:string},range:TextRange)=>{
+    if(activeSlideId)rememberFrameRange(activeSlideId,target,range);
+  },[activeSlideId,rememberFrameRange]);
+  const canvasHandlers=useMemo<Record<string,CanvasHandlers>>(()=>{
+    if(!draftId)return {};
+    return Object.fromEntries((JSON.parse(frameKey) as string[]).map(id=>{
+      // Each mounted frame owns its own command target for the life of the gesture.
+      const edit=(fn:Change)=>{if(draftRef.current?.id===draftId)mutate(fn);};
+      const handlers:CanvasHandlers={
+        select:s=>selectFrameElement(id,s),pickLayer:(layerId,extend)=>pickFrameLayer(id,layerId,extend),begin,end,
+        moveLayers:patches=>edit(d=>patches.reduce((state,p)=>cmd.updateFloatingElement(state,id,p.id,{x:p.x,y:p.y}),d)),
+        field:(field,text)=>edit(d=>cmd.updateSlideContent(d,id,{[field]:text})),
+        offset:(field,point)=>edit(d=>cmd.setElementOffset(d,id,field,point)),
+        layer:(layerId,patch)=>edit(d=>cmd.updateFloatingElement(d,id,layerId,patch)),
+        textRange:(target,range)=>rememberFrameRange(id,target,range),
+        fitResult:(layerId,size,overflow)=>{if(activeFrameRef.current===id)setFitResult(prev=>prev?.id===layerId&&prev.size===size&&prev.overflow===overflow?prev:{id:layerId,size,overflow});},
+        textLayer:(layerId,text)=>edit(d=>cmd.updateTextLayer(d,id,layerId,text)),
+        photo:(x,y)=>edit(d=>cmd.updatePhoto(d,id,{x,y})),
+        replacePhotoFrame:layerId=>{selectFrameElement(id,{kind:"layer",id:layerId});frameTarget.current={draftId,slideId:id,layerId};frameInput.current?.click();},
+      };
+      return [id,handlers];
+    }));
+  },[draftId,frameKey,mutate,selectFrameElement,pickFrameLayer,begin,end,rememberFrameRange]);
   function currentTextRange(kind: "field" | "layer", id: string) {
     return richSelection?.draftId === draft?.id && richSelection?.slideId === slide?.id &&
       richSelection?.kind === kind && richSelection.id === id ? richSelection.range : null;
@@ -581,9 +699,10 @@ export default function App() {
     place = false,
     at?: Point,
     strict = false,
+    targetSlideId?:string,
   ) {
     const current = draftRef.current,
-      slideId = slide?.id;
+      slideId = targetSlideId??slide?.id;
     if (!files.length || !current || !slideId) { if(strict)throw Error("작업실 준비 중입니다. 다시 시도해 주세요."); return; }
     if (importing.current) {
       if(strict)throw Error("기존 에셋 등록이 끝난 뒤 연결해 주세요.");
@@ -659,7 +778,7 @@ export default function App() {
             d,
           ),
         );
-        selectElement({ kind: "layer", id: placements.at(-1)!.id });
+        selectFrameElement(slideId,{ kind: "layer", id: placements.at(-1)!.id });
       }
       openLeft("media");
       setMediaTab("assets");
@@ -718,9 +837,9 @@ export default function App() {
     setPrivateCloudReady(true);
     toast(PRIVATE_PACK_INFO.assets+"개 에셋 · "+PRIVATE_PACK_INFO.slides+"장 디자인 등록 완료");
   }
-  async function placeLibraryAsset(asset: AssetMeta, at?: Point) {
+  async function placeLibraryAsset(asset: AssetMeta, at?: Point, targetSlideId?:string) {
     const current = draftRef.current,
-      slideId = slide?.id;
+      slideId = targetSlideId??slide?.id;
     if (!current || !slideId) return;
     try {
       if (!urlsRef.current[asset.id]) {
@@ -736,11 +855,11 @@ export default function App() {
       const opinion=target?.opinionLayout?opinionPhoto(target):undefined;
       if(at&&opinion&&!opinion.locked&&!opinion.hidden&&at.x>=opinion.x&&at.x<=opinion.x+opinion.width&&at.y>=opinion.y&&at.y<=opinion.y+opinion.height){
         mutate(d=>cmd.replaceImageLayer(d,slideId,opinion.id,{id:asset.id,name:asset.name,type:asset.type,width:asset.width,height:asset.height,source:"asset"}));
-        selectElement({kind:"layer",id:opinion.id});return;
+        selectFrameElement(slideId,{kind:"layer",id:opinion.id});return;
       }
       const id = uid();
       mutate((d) => cmd.placeAsset(d, slideId, asset, id, at));
-      selectElement({ kind: "layer", id });
+      selectFrameElement(slideId,{ kind: "layer", id });
     } catch (e) {
       toast("에셋을 배치하지 못했습니다.");
       console.error(e);
@@ -763,49 +882,30 @@ export default function App() {
     mutate((d) => cmd.addShape(d, slide.id, kind, id));
     selectElement({ kind: "layer", id });
   }
-  function getDropPoint(e: DragEvent): Point | undefined {
-    const element = viewport.current?.querySelector(
-      ".interactive.slide-canvas",
-    );
-    if (!element) return;
-    const box = element.getBoundingClientRect();
-    return {
-      x: Math.max(0, Math.min(1080, (e.clientX - box.left) / scale)),
-      y: Math.max(
-        0,
-        Math.min(
-          draftRef.current?.height ?? 1350,
-          (e.clientY - box.top) / scale,
-        ),
-      ),
-    };
+  function getDropPoint(e: DragEvent,frame:HTMLElement):Point|undefined{
+    const element=frame.querySelector(".interactive.slide-canvas");if(!element)return;
+    const box=element.getBoundingClientRect();
+    return {x:Math.max(0,Math.min(1080,(e.clientX-box.left)/scale)),y:Math.max(0,Math.min(draftRef.current?.height??1350,(e.clientY-box.top)/scale))};
   }
-  async function dropOnCanvas(e: DragEvent) {
-    const id = e.dataTransfer.getData(ASSET_DRAG_TYPE),
-      asset = catalogRef.current.assets.find((a) => a.id === id && a.visible);
-    if (!asset && !e.dataTransfer.types.includes("Files")) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setCanvasOver(false);
-    const at = getDropPoint(e);
-    if (asset) {
-      await placeLibraryAsset(asset, at);
-      return;
-    }
-    try {
-      const files = await readDrop(e.dataTransfer);
-      const current=draftRef.current,opinion=slide?.opinionLayout?opinionPhoto(slide):undefined;
-      if(current&&slide&&at&&opinion&&!opinion.locked&&!opinion.hidden&&files.length===1&&
-        /\.(png|webp|jpe?g|avif|heic|heif)$/i.test(files[0].name)&&
-        at.x>=opinion.x&&at.x<=opinion.x+opinion.width&&at.y>=opinion.y&&at.y<=opinion.y+opinion.height){
-        await replaceLayerPhoto(files[0],{draftId:current.id,slideId:slide.id,layerId:opinion.id});return;
+  async function dropOnCanvas(e:DragEvent){
+    const id=e.dataTransfer.getData(ASSET_DRAG_TYPE),asset=catalogRef.current.assets.find(a=>a.id===id&&a.visible);
+    if(!asset&&!e.dataTransfer.types.includes("Files"))return;
+    e.preventDefault();e.stopPropagation();setCanvasOver(false);
+    const frame=(e.target as HTMLElement).closest<HTMLElement>("[data-workspace-frame]"),slideId=frame?.dataset.workspaceFrame;
+    if(!frame||!slideId){toast("사진을 배치할 슬라이드 위에 놓아 주세요.");return;}
+    const at=getDropPoint(e,frame),current=draftRef.current,target=current?.slides.find(s=>s.id===slideId);
+    if(!target||!current)return;
+    selectFrameElement(slideId,null);
+    if(asset){await placeLibraryAsset(asset,at,slideId);return;}
+    try{
+      const files=await readDrop(e.dataTransfer),opinion=target.opinionLayout?opinionPhoto(target):undefined;
+      if(draftRef.current?.id!==current.id)return;
+      if(at&&opinion&&!opinion.locked&&!opinion.hidden&&files.length===1&&/\.(png|webp|jpe?g|avif|heic|heif)$/i.test(files[0].name)&&at.x>=opinion.x&&at.x<=opinion.x+opinion.width&&at.y>=opinion.y&&at.y<=opinion.y+opinion.height){
+        await replaceLayerPhoto(files[0],{draftId:current.id,slideId,layerId:opinion.id});return;
       }
-      if (files.some((f) => /\.zip$/i.test(f.name)))
-        await registerAssets(files, "append");
-      else await registerAssets(files, "append", true, at);
-    } catch {
-      toast("파일을 읽지 못했습니다.");
-    }
+      if(files.some(f=>/\.zip$/i.test(f.name)))await registerAssets(files,"append",false,undefined,false,slideId);
+      else await registerAssets(files,"append",true,at,false,slideId);
+    }catch{toast("파일을 읽지 못했습니다.");}
   }
   async function addFiles(files: FileList | File[], asLayer = false) {
     const current = draftRef.current,
@@ -867,7 +967,7 @@ export default function App() {
       if(draftRef.current?.id!==target.draftId)return;
       changeUrls({...urlsRef.current,[m.id]:URL.createObjectURL(file)});
       mutate(d=>cmd.replaceImageLayer(d,target.slideId,target.layerId,m));
-      selectElement({kind:"layer",id:target.layerId});
+      selectFrameElement(target.slideId,{kind:"layer",id:target.layerId});
       toast("이미지를 교체했습니다.");
     }catch(e){console.error(e);toast("이미지 교체에 실패했습니다.");}
   }
@@ -930,10 +1030,31 @@ export default function App() {
   function photoChange(patch: Parameters<typeof cmd.updatePhoto>[2]) {
     if (slide) mutate((d) => cmd.updatePhoto(d, slide.id, patch));
   }
-  const selectedLayer =
-    selection?.kind === "layer"
-      ? layers.find((l) => l.id === selection.id)
-      : undefined;
+  const selectedLayer = selection?.kind === "layer" ? layers.find(l=>l.id===selection.id) : undefined;
+  const multiLayers=selectedLayer?layers.filter(l=>multiIds.includes(l.id)):[], movableLayers=multiLayers.filter(l=>!l.locked&&!l.hidden);
+  const bulkBounds=movableLayers.length?{x:Math.min(...movableLayers.map(l=>l.x)),y:Math.min(...movableLayers.map(l=>l.y)),right:Math.max(...movableLayers.map(l=>l.x+l.width)),bottom:Math.max(...movableLayers.map(l=>l.y+l.height))}:null;
+  function moveBulk(dx:number,dy:number){
+    if(!slide)return;
+    mutate(d=>movableLayers.reduce((state,l)=>cmd.updateFloatingElement(state,slide.id,l.id,{x:l.x+dx,y:l.y+dy}),d));
+  }
+  function alignBulk(axis:AlignTarget){
+    if(!slide||!bulkBounds)return;
+    const b=bulkBounds;
+    mutate(d=>movableLayers.reduce((state,l)=>cmd.updateFloatingElement(state,slide.id,l.id,
+      axis==="left"?{x:b.x}:axis==="right"?{x:b.right-l.width}:axis==="center-x"?{x:(b.x+b.right-l.width)/2}:axis==="top"?{y:b.y}:axis==="bottom"?{y:b.bottom-l.height}:{y:(b.y+b.bottom-l.height)/2}),d));
+  }
+  function distributeBulk(axis:"x"|"y"){
+    if(!slide||!bulkBounds||movableLayers.length<3)return;
+    const ordered=[...movableLayers].sort((a,b)=>a[axis]-b[axis]),size=axis==="x"?"width":"height";
+    const span=(axis==="x"?bulkBounds.right:bulkBounds.bottom)-bulkBounds[axis],gap=(span-ordered.reduce((sum,l)=>sum+l[size],0))/(ordered.length-1);
+    let position=bulkBounds[axis];
+    const patches=ordered.map(l=>{const p={id:l.id,position};position+=l[size]+gap;return p;});
+    mutate(d=>patches.reduce((state,p)=>cmd.updateFloatingElement(state,slide.id,p.id,{[axis]:p.position}),d));
+  }
+  function removeBulk(){
+    if(!slide)return;
+    mutate(d=>movableLayers.reduce((state,l)=>cmd.removeFloatingElement(state,slide.id,l.id),d));selectElement(null);
+  }
   function openCutout(media?:Media) {
     if(!draft||!slide)return;
     const selectedMedia=media??(selectedLayer&&isImageLayer(selectedLayer)
@@ -958,7 +1079,7 @@ export default function App() {
       kind:"image",id:layerId,assetId:media.id,name:"누끼 · "+file.name.replace(/\.png$/i,""),
       x:Math.round((1080-w)/2),y:Math.round((d.height-h)/2),width:w,height:h,rotation:0,opacity:1,lockAspect:true,crop:{x:50,y:50,zoom:1,fit:"contain"}
     }));
-    setSelectedId(target.slideId);setCutoutTarget(null);selectElement({kind:"layer",id:layerId});setMobilePane("properties");toast("누끼 이미지를 새 레이어로 추가했습니다.");
+    setCutoutTarget(null);selectFrameElement(target.slideId,{kind:"layer",id:layerId});setMobilePane("properties");toast("누끼 이미지를 새 레이어로 추가했습니다.");
   }
   function moveLayerTo(id:string,position:number) {
     if(slide)mutate(d=>cmd.moveFloatingElementTo(d,slide.id,id,position));
@@ -1056,6 +1177,12 @@ export default function App() {
         return;
       }
       if (!slide || !selection) return;
+      if(selection.kind==="layer"&&multiLayers.length>1){
+        if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();removeBulk();return;}
+        const dir:Record<string,[number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+        if(dir[e.key]){e.preventDefault();const n=e.shiftKey?10:1;moveBulk(dir[e.key][0]*n,dir[e.key][1]*n);return;}
+        if(ctrl&&e.key.toLowerCase()==="d"){e.preventDefault();return;}
+      }
       if (ctrl && e.key.toLowerCase() === "d" && selectedLayer) { e.preventDefault(); duplicateSelectedLayer(); return; }
       if (selectedLayer?.locked || selectedLayer?.hidden) return;
       if (
@@ -1099,7 +1226,7 @@ export default function App() {
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [draft, slide, selection, modal, busy, selectedLayer, cutoutTarget]);
+  }, [draft, slide, selection, modal, busy, selectedLayer, cutoutTarget, multiIds]);
   async function showDrafts() {
     try {
       if (draftRef.current) await saveNow(draftRef.current);
@@ -1304,7 +1431,7 @@ export default function App() {
           : "작업실을 준비하는 중..."}
       </div>
     );
-  const fieldElement=selection?.kind==="field"?viewport.current?.querySelector<HTMLElement>(`.interactive.slide-canvas .flow-field[data-element="${selection.id}"]`):undefined;
+  const fieldElement=selection?.kind==="field"?findFrame(slide.id)?.querySelector<HTMLElement>(`.interactive.slide-canvas .flow-field[data-element="${selection.id}"]`):undefined;
   const rang = (
     label: string,
     key: keyof SlideStyle,
@@ -1403,7 +1530,7 @@ export default function App() {
         </button>
         </div>
       </header>
-      <div className={`editor-grid mobile-pane-${mobilePane}`} inert={!!cutoutTarget}>
+      <div className={`editor-grid multi-frame-grid mobile-pane-${mobilePane}${leftCollapsed?" navigator-collapsed":""}${rightCollapsed?" inspector-collapsed":""}`} style={{"--nav-width":leftWidth+"px","--prop-width":rightWidth+"px"} as CSSProperties} inert={!!cutoutTarget}>
         <aside className={"left-panel navigator-panel navigator-"+leftTab} aria-label="슬라이드 및 레이어">
           <div className="panel-tabs navigator-tabs" aria-label="작업 탐색">
             <button className={leftTab!=="media"?"current":""} aria-pressed={leftTab!=="media"} onClick={()=>openLeft("slides")}><Layers size={15}/> 구성</button>
@@ -1534,14 +1661,14 @@ export default function App() {
                     <div className="layer-stack-label"><span>맨 앞</span><span>드래그하여 순서 변경</span></div>
                     <div className="layer-list">
                       {[...layers].reverse().map((l) => (
-                        <div key={l.id} className={"layer-row-wrap" + (selectedLayer?.id === l.id ? " current" : "") + (l.hidden ? " is-hidden" : "") +(layerDragOver===l.id?" layer-drag-over":"")}
+                        <div key={l.id} className={"layer-row-wrap" + (selectedLayer?.id === l.id ? " current" : multiIds.includes(l.id)?" multi-picked":"") + (l.hidden ? " is-hidden" : "") +(layerDragOver===l.id?" layer-drag-over":"")}
                           onDragOver={e=>{if(draggedLayer.current&&draggedLayer.current!==l.id){e.preventDefault();e.dataTransfer.dropEffect="move";setLayerDragOver(l.id);}}}
                           onDragLeave={()=>setLayerDragOver(prev=>prev===l.id?null:prev)}
                           onDrop={e=>{if(draggedLayer.current){e.preventDefault();moveLayerTo(draggedLayer.current,layers.findIndex(x=>x.id===l.id));draggedLayer.current=null;setLayerDragOver(null);}}}>
                           <span className={"layer-drag-handle"+(l.locked||l.hidden?" disabled":"")} title="드래그하여 레이어 순서 변경" draggable={!l.locked&&!l.hidden}
                             onDragStart={e=>{draggedLayer.current=l.id;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",l.id);}}
                             onDragEnd={()=>{draggedLayer.current=null;setLayerDragOver(null);}}><GripVertical size={16}/></span>
-                          <button className="layer-row" title={layerLabel(l, draft)} onClick={() => selectElement({kind:"layer",id:l.id})} aria-pressed={selectedLayer?.id===l.id}>
+                          <button className="layer-row" title={layerLabel(l, draft)} onClick={e=>pickFrameLayer(slide.id,l.id,e.shiftKey)} aria-pressed={multiIds.includes(l.id)||selectedLayer?.id===l.id}>
                             {l.kind === "shape" ? <span className="shape-mini"><Shapes size={18}/></span> :
                               l.kind === "text" ? <span className="shape-mini"><Type size={18}/></span> :
                               urls[l.assetId] ? <img src={urls[l.assetId]} alt=""/> : <span className="shape-mini"><ImageIcon size={18}/></span>}
@@ -1575,7 +1702,7 @@ export default function App() {
                   <IconButton title="누끼 작업실 열기" onClick={()=>openCutout()}><Scissors size={16}/></IconButton>
                   <IconButton title="선택 레이어 편집" disabled={!selection} onClick={()=>{setRightTab("edit");setMobilePane("properties");}}><PanelRight size={16}/></IconButton>
                 </div>
-                {selectedLayer&&<div className="mobile-layer-order">{layerOrderControls(selectedLayer)}</div>}
+                {selectedLayer&&multiLayers.length<2&&<div className="mobile-layer-order">{layerOrderControls(selectedLayer)}</div>}
               </div>
             </section>
             </div>
@@ -1714,10 +1841,12 @@ export default function App() {
               e.target.value = "";
             }}
           />
+          <div className="panel-resize-handle right-edge" role="separator" aria-label="왼쪽 패널 너비 조절" aria-orientation="vertical" onPointerDown={e=>resizeSide(e,"left")}/>
         </aside>
-        <main className="workspace">
+        <main className="workspace artboard-workspace">
           <div className="workspace-toolbar">
             <div className="ratio-group">
+              <IconButton title={leftCollapsed?"왼쪽 패널 열기":"왼쪽 패널 접기"} onClick={()=>setLeftCollapsed(v=>!v)}><PanelLeft size={16}/></IconButton>
               <span className="toolbar-label">프레임</span>
               <div className="segmented">
                 <button
@@ -1737,8 +1866,7 @@ export default function App() {
             </div>
             <div className="workspace-toolbar-right">
               <div className="workspace-tool-group" aria-label="요소 편집">
-              <IconButton title="자유 텍스트 추가" onClick={addFreeText}><Type size={19}/></IconButton>
-              <IconButton title="도형 추가" onClick={() => { openLeft("media"); setMediaTab("shapes"); }}><Shapes size={18}/></IconButton>
+              <IconButton title={seamless?"프레임 간격 표시":"심리스 연결 보기"} active={seamless} onClick={()=>setSeamless(v=>!v)}><Rows3 size={18}/></IconButton>
               <button type="button" className="button secondary cutout-entry" title="이미지 누끼 작업실" onClick={()=>openCutout()}><Scissors size={17}/><span>누끼</span></button>
               </div>
               <div className="workspace-tool-group" aria-label="페이지 도구">
@@ -1756,55 +1884,32 @@ export default function App() {
                   <i />
                 </span>
               </button>
-              <IconButton title="화면에 맞춤" onClick={() => setZoom(100)}>
-                <Maximize size={16} />
-              </IconButton>
+              <IconButton title="전체 프레임 맞춤 (Shift+1)" onClick={()=>fitView("all")}><Grid2X2 size={16}/></IconButton>
+              <IconButton title="화면에 맞춤" onClick={()=>fitView("focus")}><Maximize size={16}/></IconButton>
+              <IconButton title={rightCollapsed?"오른쪽 패널 열기":"오른쪽 패널 접기"} onClick={()=>setRightCollapsed(v=>!v)}><PanelRight size={16}/></IconButton>
               </div>
             </div>
           </div>
-          <div
-            ref={viewport}
-            className={
-              "canvas-viewport" + (canvasOver ? " asset-drag-over" : "")
-            }
-            onDragOver={(e) => {
-              if (
-                e.dataTransfer.types.includes("Files") ||
-                e.dataTransfer.types.includes(ASSET_DRAG_TYPE)
-              ) {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "copy";
-                setCanvasOver(true);
-              }
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node))
-                setCanvasOver(false);
-            }}
-            onDrop={(e) => void dropOnCanvas(e)}
-            onPointerDown={(e) => {
-              if (e.target === e.currentTarget) selectElement(null);
-            }}
-          >
-            <div
-              className="canvas-frame"
-              style={{ width: 1080 * scale, height: draft.height * scale }}
-            >
-              <div
-                className="canvas-transform"
-                style={{ transform: "scale(" + scale + ")" }}
-              >
-                <SlideCanvas
-                  slide={slide}
-                  height={draft.height}
-                  urls={urls}
-                  scale={scale}
-                  interactive
-                  guides={guides}
-                  selection={selection}
-                  handlers={canvasHandlers}
-                />
-              </div>
+          <div ref={viewport} className={`canvas-viewport artboard-viewport${canvasOver?" asset-drag-over":""}${tool==="hand"||spacePan?" hand-tool":""}${isPanning?" panning":""}`} aria-label="멀티 프레임 캔버스"
+            onPointerDownCapture={panStart} onPointerMoveCapture={panMove} onPointerUpCapture={panEnd} onPointerCancelCapture={panEnd}
+            onDragOver={e=>{if(e.dataTransfer.types.includes("Files")||e.dataTransfer.types.includes(ASSET_DRAG_TYPE)){e.preventDefault();e.dataTransfer.dropEffect="copy";setCanvasOver(true);}}}
+            onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setCanvasOver(false);}}
+            onDrop={e=>void dropOnCanvas(e)}
+            onPointerDown={e=>{if(e.target===e.currentTarget||(e.target as HTMLElement).classList.contains("artboard-stage"))selectElement(null);}}>
+            <div className={"artboard-stage"+(seamless?" seamless-stage":"")} style={{gap:frameGap}}>
+              {draft.slides.map((page,i)=>{
+                const active=page.id===slide.id;
+                return <section key={page.id} data-workspace-frame={page.id} data-slide-index={i+1} className={"workspace-artboard"+(active?" active-artboard":"")} style={{width:1080*scale}} aria-label={"프레임 "+(i+1)}>
+                  <button className="artboard-label" aria-label={"프레임 "+(i+1)+" 선택"} aria-pressed={active} onClick={()=>selectSlide(page.id,false)} onDoubleClick={()=>{selectSlide(page.id,false);fitView("focus");}}>
+                    <span>{String(i+1).padStart(2,"0")}</span><span>{layoutNames[page.layout]}</span><span className="artboard-size">1080 × {draft.height}</span>
+                  </button>
+                  <div className="canvas-frame" style={{width:1080*scale,height:draft.height*scale}} onPointerDown={e=>{if(activeFrameRef.current!==page.id&&!(e.target as HTMLElement).closest("[data-element]"))selectFrameElement(page.id,null);}}>
+                    <div className="canvas-transform" style={{transform:"scale("+scale+")"}}>
+                      <SlideCanvas slide={page} height={draft.height} urls={urls} scale={scale} interactive guides={active&&guides} selection={active?selection:null} selectedLayerIds={active?multiIds:undefined} handlers={canvasHandlers[page.id]}/>
+                    </div>
+                  </div>
+                </section>;
+              })}
             </div>
           </div>
           <div className="workspace-footer">
@@ -1826,23 +1931,26 @@ export default function App() {
                 <ChevronRight size={18} />
               </IconButton>
             </div>
-            <span className="canvas-hint">
-              텍스트를 클릭하여 편집 · 핸들로 이동
-            </span>
-            <div className="zoom-control">
-              <input
-                aria-label="미리보기 확대"
-                type="range"
-                min="50"
-                max="150"
-                value={zoom}
-                onChange={(e) => setZoom(+e.target.value)}
-              />
-              <span>{Math.round(scale * 100)}%</span>
+            <div className="workspace-tool-dock" aria-label="캔버스 도구">
+              <IconButton title="선택 도구 (V)" active={tool==="select"&&!spacePan} onClick={()=>setTool("select")}><MousePointer2 size={18}/></IconButton>
+              <IconButton title="손 도구 (H / Space)" active={tool==="hand"||spacePan} onClick={()=>setTool("hand")}><Hand size={18}/></IconButton>
+              <span className="dock-separator"/>
+              <IconButton title="자유 텍스트 추가" onClick={()=>{setTool("select");addFreeText();}}><Type size={19}/></IconButton>
+              <IconButton title="도형 추가" onClick={()=>{setTool("select");openLeft("media");setMediaTab("shapes");}}><Shapes size={18}/></IconButton>
+              <IconButton title="사진 프레임 추가" onClick={()=>{setTool("select");addPhotoFrame();}}><ImageIcon size={18}/></IconButton>
+              <IconButton title="새 슬라이드 프레임" onClick={createSlideFromTemplate}><Square size={18}/></IconButton>
+            </div>
+            <div className="zoom-control artboard-zoom">
+              <IconButton title="축소" onClick={()=>setActualZoom(scale/1.2)}><Minus size={15}/></IconButton>
+              <select aria-label="미리보기 확대" value={String(Math.round(scale*100))} onChange={e=>setActualZoom(Number(e.target.value)/100)}>
+                {[...new Set([3,5,10,15,20,25,33,50,67,75,100,150,200,Math.round(scale*100)])].sort((a,b)=>a-b).map(v=><option value={v} key={v}>{v}%</option>)}
+              </select>
+              <IconButton title="확대" onClick={()=>setActualZoom(scale*1.2)}><Plus size={15}/></IconButton>
             </div>
           </div>
         </main>
         <aside className="right-panel" aria-label="속성 패널">
+          <div className="panel-resize-handle left-edge" role="separator" aria-label="오른쪽 패널 너비 조절" aria-orientation="vertical" onPointerDown={e=>resizeSide(e,"right")}/>
           <div className="panel-tabs inspector-tabs" aria-label="속성 탭">
             <button
               className={rightTab === "design" ? "current" : ""}
@@ -1853,7 +1961,21 @@ export default function App() {
             <button className={rightTab==="edit"?"current":""} disabled={!selection} onClick={()=>setRightTab("edit")}><PanelRight size={15}/> 속성</button>
           </div>
           <div className="inspector-scroll" ref={inspectorScroll}>
-            {rightTab==="edit"&&selectedLayer ? (
+            {rightTab==="edit"&&multiLayers.length>1 ? <>
+              <div className="selected-inspector-head"><div className="selected-inspector-kind"><Layers size={17}/></div><div><small>다중 선택 · 같은 프레임</small><strong>{multiLayers.length}개 레이어</strong></div></div>
+              <Section title="배치">
+                <div className="compact-align-row">
+                  {([[AlignStartVertical,"left","왼쪽"],[AlignCenterVertical,"center-x","가로 중앙"],[AlignEndVertical,"right","오른쪽"],[AlignStartHorizontal,"top","위쪽"],[AlignCenterHorizontal,"center-y","세로 중앙"],[AlignEndHorizontal,"bottom","아래쪽"]] as const).map(([Icon,target,label])=><IconButton key={target} title={"선택 레이어 "+label+" 정렬"} disabled={movableLayers.length<2} onClick={()=>alignBulk(target)}><Icon size={16}/></IconButton>)}
+                </div>
+                {bulkBounds&&<div className="property-pairs">
+                  {(["x","y"] as const).map(axis=><label key={axis} className="property-value"><span>{axis.toUpperCase()}</span><input aria-label={"다중 "+axis.toUpperCase()+" 위치"} type="number" value={Math.round(bulkBounds[axis]*100)/100} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!==""){const d=Number(e.target.value)-bulkBounds[axis];moveBulk(axis==="x"?d:0,axis==="y"?d:0);}}}/></label>)}
+                  <label className="property-value"><span>W</span><input aria-label="다중 너비" readOnly value={Math.round(bulkBounds.right-bulkBounds.x)}/></label>
+                  <label className="property-value"><span>H</span><input aria-label="다중 높이" readOnly value={Math.round(bulkBounds.bottom-bulkBounds.y)}/></label>
+                </div>}
+                <div className="property-inline"><button className="button secondary" disabled={movableLayers.length<3} onClick={()=>distributeBulk("x")}>가로 간격 균등</button><button className="button secondary" disabled={movableLayers.length<3} onClick={()=>distributeBulk("y")}>세로 간격 균등</button></div>
+              </Section>
+              <Section title="선택 레이어"><p className="layer-control-note">Shift로 선택을 추가·해제합니다. 선택한 레이어는 함께 이동할 수 있습니다. 잠금·숨김 레이어는 변경하지 않습니다.</p><button className="button danger full" disabled={!movableLayers.length} onClick={removeBulk}><Trash2 size={15}/> 선택 레이어 삭제</button></Section>
+            </> : rightTab==="edit"&&selectedLayer ? (
               <>
                 <div className="selected-inspector-head">
                   <div className="selected-inspector-kind">{selectedLayer.kind==="text"?<Type size={17}/>:selectedLayer.kind==="shape"?<Shapes size={17}/>:<ImageIcon size={17}/>}</div>
@@ -1874,68 +1996,34 @@ export default function App() {
                       {(selectedLayer.locked || selectedLayer.hidden) && <p className="layer-control-note">잠금을 해제하거나 표시하면 편집할 수 있습니다.</p>}
                     </details>
                     <fieldset className="layer-controls-disabled" disabled={!!selectedLayer.locked || !!selectedLayer.hidden}>
+                    <Section title="배치">
+                      <div className="compact-align-row" aria-label="캔버스 기준 정렬">
+                        {([[AlignStartVertical,"left","왼쪽"],[AlignCenterVertical,"center-x","가로 중앙"],[AlignEndVertical,"right","오른쪽"],[AlignStartHorizontal,"top","위쪽"],[AlignCenterHorizontal,"center-y","세로 중앙"],[AlignEndHorizontal,"bottom","아래쪽"]] as const).map(([Icon,target,label])=><IconButton key={target} title={"캔버스 "+label+" 정렬"} onClick={()=>mutate(d=>cmd.alignLayer(d,slide.id,selectedLayer.id,target))}><Icon size={16}/></IconButton>)}
+                      </div>
+                      <div className="property-pairs">
+                        {(["x","y","width","height","rotation","opacity"] as const).map(k=><label key={k} className="property-value">
+                          <span>{{x:"X",y:"Y",width:"W",height:"H",rotation:"°",opacity:"%" }[k]}</span>
+                          <input type="number" aria-label={{x:"X 위치",y:"Y 위치",width:"박스 너비",height:"박스 높이",rotation:"회전 각도",opacity:"투명도"}[k]}
+                            min={k==="width"||k==="height"?20:k==="opacity"?0:undefined} max={k==="opacity"?100:undefined} step={k==="rotation"?.1:1}
+                            value={k==="opacity"?Math.round(selectedLayer.opacity*100):Math.round(selectedLayer[k]*100)/100}
+                            onFocus={begin} onBlur={end} onChange={e=>{const n=Number(e.target.value);if(e.target.value!==""&&Number.isFinite(n))layerChange(selectedLayer.id,{[k]:k==="opacity"?Math.max(0,Math.min(100,n))/100:n});}}/>
+                        </label>)}
+                      </div>
+                      <div className="property-inline"><button className="button secondary" aria-pressed={!!selectedLayer.lockAspect} onClick={()=>mutate(d=>cmd.setLayerFlags(d,slide.id,selectedLayer.id,{lockAspect:!selectedLayer.lockAspect}))}>{selectedLayer.lockAspect?<Link2 size={14}/>:<Unlink2 size={14}/>} 비율 유지</button><button className="button secondary" onClick={()=>layerChange(selectedLayer.id,{rotation:0})}><RotateCcw size={14}/> 회전 초기화</button></div>
+                    </Section>
                     {selectedLayer.kind==="text"&&<Section title="텍스트">
                       <label className="shape-direction-label">글꼴<select aria-label="빠른 글꼴" value={selectedLayer.textStyle.fontFamily??"sans"} onChange={e=>{
                         const fontFamily=e.target.value as FontFamily,weights=fontInfo[fontFamily].weights;
                         mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontFamily,...(weights?{fontWeight:weights.reduce((best,w)=>Math.abs(w-selectedLayer.textStyle.fontWeight)<Math.abs(best-selectedLayer.textStyle.fontWeight)?w:best)}:{})}));
                       }}>{fontOptions.map(id=><option value={id} key={id}>{fontInfo[id].name}</option>)}</select></label>
                       <div className="position-grid quick-text-grid">
-                        <label>글자 크기 (px)<input aria-label="글자 크기" type="number" min={12} max={240} value={selectedLayer.textStyle.fontSize} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontSize:Math.max(12,Math.min(240,+e.target.value))}));}}/></label>
+                        <label>글자 크기 (px)<input aria-label="글자 크기" type="number" min={12} max={240} value={Math.round(selectedLayer.textStyle.fontSize*100)/100} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontSize:Math.max(12,Math.min(240,+e.target.value))}));}}/></label>
                         <label>글자색<input aria-label="빠른 글자색" type="color" value={selectedLayer.textStyle.color} onPointerDown={begin} onBlur={end} onChange={e=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{color:e.target.value}))}/></label>
                       </div>
                       <button className="button secondary full" aria-pressed={!!selectedLayer.autoFit} onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}>자동 글자 맞춤 · {selectedLayer.autoFit?"켜짐":"꺼짐"}</button>
                       {fitResult?.id===selectedLayer.id&&<p className="layer-control-note">실제 크기 {fitResult.size}px{fitResult.overflow?" · 박스 밖으로 넘침":""}</p>}
                     </Section>}
                     {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="이미지 도구"><button className="button secondary full inspector-cutout" onClick={()=>openCutout()}><Scissors size={16}/> 이미지 누끼 작업실 열기</button></Section>}
-                    <Section title="위치 및 박스 크기">
-                      <div className="position-grid">
-                        {(
-                          ["x", "y", "width", "height", "rotation"] as const
-                        ).map((k) => (
-                          <label key={k}>
-                            {
-                              {
-                                x: "X",
-                                y: "Y",
-                                width: "너비",
-                                height: "높이",
-                                rotation: "회전 °",
-                              }[k]
-                            }
-                            <input
-                              type="number"
-                              aria-label={{x:"X 위치",y:"Y 위치",width:"박스 너비",height:"박스 높이",rotation:"회전 각도"}[k]}
-                              value={selectedLayer[k]}
-                              onFocus={begin}
-                              onBlur={end}
-                              onChange={(e) => {
-                                if (e.target.value !== "")
-                                  layerChange(selectedLayer.id, {
-                                    [k]: Number(e.target.value),
-                                  });
-                              }}
-                            />
-                          </label>
-                        ))}
-                      </div>
-                      <Range
-                        label="투명도"
-                        value={Math.round(selectedLayer.opacity * 100)}
-                        min={0}
-                        max={100}
-                        unit="%"
-                        onChange={(v) =>
-                          layerChange(selectedLayer.id, { opacity: v / 100 })
-                        }
-                        begin={begin}
-                        end={end}
-                      />
-                    </Section>
-                    <Section title="캔버스 기준 정렬">
-                      <div className="canvas-align-grid">
-                        {([["left","왼쪽"],["center-x","가로 중앙"],["right","오른쪽"],["top","위쪽"],["center-y","세로 중앙"],["bottom","아래쪽"]] as [AlignTarget,string][]).map(([target,label])=><button className="button secondary" key={target} aria-label={"캔버스 "+label+" 정렬"} onClick={() => mutate(d => cmd.alignLayer(d, slide.id, selectedLayer.id, target))}>{label}</button>)}
-                      </div>
-                    </Section>
                     {selectedLayer.kind === "text" ? <>
                       <RichTextInspector key={selectedLayer.id}
                         text={selectedLayer.text} label="자유 텍스트 문구"
@@ -2114,8 +2202,8 @@ export default function App() {
                   begin={begin} end={end}
                 />}
                 {rightTab==="edit"&&selection?.kind==="field"&&<Section title="텍스트 위치 및 박스">
-                  <div className="position-grid">{(["x","y"] as const).map(k=><label key={k}>{k.toUpperCase()}<input aria-label={k==="x"?"텍스트 X 위치":"텍스트 Y 위치"} type="number" value={slide.offsets[selection.id][k]} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.setElementOffset(d,slide.id,selection.id,{...slide.offsets[selection.id],[k]:Number(e.target.value)}));}}/></label>)}</div>
-                  <div className="position-grid">{(["width","height"] as const).map(k=><label key={k}>{k==="width"?"박스 너비":"박스 높이"} (px)<input aria-label={k==="width"?"기본 텍스트 박스 너비":"기본 텍스트 박스 높이"} type="number" min={20} max={2880} value={slide.fieldBoxes?.[selection.id]?.[k]??""} placeholder={String(Math.max(20,k==="width"?fieldElement?.offsetWidth??1080:fieldElement?.offsetHeight??60))} onFocus={begin} onBlur={end} onChange={e=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,{[k]:e.target.value===""?undefined:Number(e.target.value)}))}/></label>)}</div>
+                  <div className="position-grid">{(["x","y"] as const).map(k=><label key={k}>{k.toUpperCase()}<input aria-label={k==="x"?"텍스트 X 위치":"텍스트 Y 위치"} type="number" value={Math.round(slide.offsets[selection.id][k]*100)/100} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.setElementOffset(d,slide.id,selection.id,{...slide.offsets[selection.id],[k]:Number(e.target.value)}));}}/></label>)}</div>
+                  <div className="position-grid">{(["width","height"] as const).map(k=><label key={k}>{k==="width"?"박스 너비":"박스 높이"} (px)<input aria-label={k==="width"?"기본 텍스트 박스 너비":"기본 텍스트 박스 높이"} type="number" min={20} max={2880} value={slide.fieldBoxes?.[selection.id]?.[k]===undefined?"":Math.round(slide.fieldBoxes[selection.id]![k]!*100)/100} placeholder={String(Math.max(20,k==="width"?fieldElement?.offsetWidth??1080:fieldElement?.offsetHeight??60))} onFocus={begin} onBlur={end} onChange={e=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,{[k]:e.target.value===""?undefined:Number(e.target.value)}))}/></label>)}</div>
                   <button className="button secondary full" onClick={()=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,null))}>자동 박스 크기 복원</button>
                   <p className="layer-control-note">빈 값이면 템플릿이 크기를 자동 조절합니다. 높이를 줄이면 문구가 잘릴 수 있습니다.</p>
                 </Section>}

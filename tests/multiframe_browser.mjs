@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { mkdirSync } from "node:fs";
+const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+const page=await browser.newPage({viewport:{width:1440,height:900}});
+const errors=[];page.on("pageerror",e=>errors.push(e.message));
+mkdirSync("browser-qa",{recursive:true});
+const viewport=page.locator(".artboard-viewport"),frames=page.locator(".workspace-artboard"),dock=page.locator(".workspace-tool-dock"),right=page.locator(".right-panel"),left=page.locator(".left-panel");
+const selected=page.locator(".workspace-artboard.active-artboard");
+const getZoom=async()=>Number(await page.getByLabel("미리보기 확대",{exact:true}).inputValue());
+const shot=async name=>{await page.screenshot({path:"browser-qa/"+name+".png"});};
+const waitFor=async(fn)=>page.waitForFunction(fn,{},{timeout:15000});
+try{
+ await page.goto("http://127.0.0.1:4173/",{waitUntil:"domcontentloaded"});
+ await viewport.waitFor({timeout:60000});
+ const count=await frames.count();assert(count>=3);
+ const initial=await page.locator(".workspace-artboard .interactive.slide-canvas").count();assert.equal(initial,count);
+ await waitFor(()=>{const v=document.querySelector(".artboard-viewport").getBoundingClientRect(),fs=[...document.querySelectorAll(".workspace-artboard .canvas-frame")];return fs.filter(f=>{const r=f.getBoundingClientRect();return r.left>=v.left-1&&r.right<=v.right+1;}).length>=2;});
+ await shot("01-overview");
+ const firstTitle=await frames.nth(0).locator(".interactive .field-title .field-text").innerText();
+ const secondTitle=frames.nth(1).locator(".interactive .field-title .field-text");
+ await secondTitle.click();
+ await secondTitle.fill("두 번째 프레임 직접 편집");
+ await page.getByRole("button",{name:"프레임 2 선택",exact:true}).click();
+ assert.equal(await selected.getAttribute("data-slide-index"),"2");
+ assert.equal(await frames.nth(0).locator(".interactive .field-title .field-text").innerText(),firstTitle);
+ assert.equal(await secondTitle.innerText(),"두 번째 프레임 직접 편집");
+ await dock.getByRole("button",{name:"자유 텍스트 추가",exact:true}).click();
+ const secondLayer=frames.nth(1).locator(".interactive .floating-layer").last();
+ assert.equal(await frames.nth(0).locator(".interactive .floating-layer").count(),0);
+ await right.getByLabel("박스 너비",{exact:true}).fill("520");
+ await right.getByLabel("X 위치",{exact:true}).fill("123.456789");
+ assert(!/\.\d{3,}/.test(await right.getByLabel("X 위치",{exact:true}).inputValue()));
+ await right.getByLabel("글자 크기",{exact:true}).fill("36");
+ assert.equal(await secondLayer.evaluate(el=>parseFloat(el.style.width)),520);
+ await frames.nth(0).locator(".artboard-label").click();
+ await dock.getByRole("button",{name:"자유 텍스트 추가",exact:true}).click();
+ assert.equal(await frames.nth(0).locator(".interactive .floating-layer").count(),1);
+ assert.equal(await frames.nth(1).locator(".interactive .floating-layer").count(),1);
+ await frames.nth(1).locator(".artboard-label").click();
+ await dock.getByRole("button",{name:"사진 프레임 추가",exact:true}).click();
+ const list=left.locator(".layer-list .layer-row");
+ await list.first().click();
+ await list.nth(1).click({modifiers:["Shift"]});
+ await right.getByText("2개 레이어",{exact:true}).waitFor();
+ assert.equal(await frames.nth(1).locator(".layer-multiselected").count(),2);
+ const bx=await frames.nth(1).locator(".floating-layer").evaluateAll(els=>els.map(el=>parseFloat(el.style.left)));
+ await page.keyboard.press("ArrowRight");
+ const ax=await frames.nth(1).locator(".floating-layer").evaluateAll(els=>els.map(el=>parseFloat(el.style.left)));
+ assert(ax.every((v,i)=>v===bx[i]+1),JSON.stringify({bx,ax}));
+ await right.getByRole("button",{name:"선택 레이어 왼쪽 정렬",exact:true}).click();
+ const aligned=await frames.nth(1).locator(".floating-layer").evaluateAll(els=>els.map(el=>parseFloat(el.style.left)));
+ assert.equal(aligned[0],aligned[1]);
+ await shot("02-multi-selection");
+ // Actual zoom, panning, seamless frame, and selected-frame fitting.
+ await page.getByTitle("화면에 맞춤",{exact:true}).click();
+ await waitFor(()=>Number(document.querySelector('[aria-label="미리보기 확대"]').value)>30);
+ const z=await getZoom();
+ await page.getByRole("button",{name:"확대",exact:true}).click();await waitFor(()=>Number(document.querySelector('[aria-label="미리보기 확대"]').value)>40);
+ assert(await getZoom()>z);
+ await dock.getByRole("button",{name:"손 도구 (H / Space)",exact:true}).click();
+ const vr=await viewport.boundingBox();
+ await viewport.evaluate(el=>el.scrollLeft=0);
+ const before=await viewport.evaluate(el=>el.scrollLeft);
+ await page.mouse.move(vr.x+vr.width*.7,vr.y+vr.height*.5);await page.mouse.down();await page.mouse.move(vr.x+vr.width*.3,vr.y+vr.height*.5,{steps:8});await page.mouse.up();
+ assert((await viewport.evaluate(el=>el.scrollLeft))>before);
+ await dock.getByRole("button",{name:"선택 도구 (V)",exact:true}).click();
+ await page.getByRole("button",{name:"전체 프레임 맞춤 (Shift+1)",exact:true}).click();
+ await waitFor(()=>Number(document.querySelector('[aria-label="미리보기 확대"]').value)<20);
+ await page.getByRole("button",{name:"심리스 연결 보기",exact:true}).click();
+ await waitFor(()=>getComputedStyle(document.querySelector(".artboard-stage")).gap==="0px");
+ await shot("03-seamless");
+ // Verify resize and collapse controls.
+ const orig=(await left.boundingBox()).width;
+ const handle=page.getByRole("separator",{name:"왼쪽 패널 너비 조절"});
+ const hb=await handle.boundingBox();
+ await page.mouse.move(hb.x+hb.width/2,hb.y+100);await page.mouse.down();await page.mouse.move(hb.x+hb.width/2+50,hb.y+100,{steps:5});await page.mouse.up();
+ assert((await left.boundingBox()).width>orig+20);
+ await page.getByTitle("왼쪽 패널 접기",{exact:true}).click();assert.equal(await left.isVisible(),false);
+ await page.getByTitle("왼쪽 패널 열기",{exact:true}).click();await left.waitFor({state:"visible"});
+ await page.getByTitle("오른쪽 패널 접기",{exact:true}).click();assert.equal(await right.isVisible(),false);
+ await page.getByTitle("오른쪽 패널 열기",{exact:true}).click();await right.waitFor({state:"visible"});
+ // Inspect compact property fields after selecting a concrete layer.
+ await frames.nth(1).locator(".artboard-label").click();
+ await left.locator(".layer-list .layer-row").nth(1).click();
+ await right.getByLabel("박스 너비",{exact:true}).waitFor();
+ await shot("04-properties");
+ for(const [w,h] of [[1440,900],[1190,800],[951,800],[768,900],[513,740],[375,812],[320,680]]){
+   await page.setViewportSize({width:w,height:h});
+   await page.waitForFunction(()=>document.documentElement.scrollWidth===innerWidth);
+   const result=await page.evaluate(()=>{
+      const check=(sel)=>{const p=document.querySelector(sel),b=p.getBoundingClientRect();return [...p.querySelectorAll("button,select")].filter(e=>e.getBoundingClientRect().width>0).filter(e=>{const r=e.getBoundingClientRect();return r.left<b.left-1||r.right>b.right+1;}).map(e=>e.title||e.textContent)};
+      return {toolOverflow:check(".workspace-toolbar"),dockOverflow:check(".workspace-footer"),canvas:document.querySelector(".artboard-viewport").clientHeight};
+   });
+   assert.deepEqual(result.toolOverflow,[],JSON.stringify({w,result}));
+   assert.deepEqual(result.dockOverflow,[],JSON.stringify({w,result}));
+   assert(result.canvas>60);console.log("viewport",w,h,JSON.stringify(result));
+ }
+ await page.setViewportSize({width:513,height:740});
+ const nav=page.locator(".mobile-navigation");
+ await nav.getByRole("button",{name:"레이어",exact:true}).click();
+ await left.locator(".left-layers").waitFor({state:"visible"});
+ await shot("05-mobile-layers");
+ await nav.getByRole("button",{name:"속성",exact:true}).click();
+ await right.waitFor({state:"visible"});await shot("06-mobile-properties");
+ await nav.getByRole("button",{name:"캔버스",exact:true}).click();
+ await page.getByRole("button",{name:"전체 프레임 맞춤 (Shift+1)",exact:true}).click();await shot("07-mobile-overview");
+ // No page crashes; persist and reload to prove the second frame edit stays with frame 2.
+ await page.waitForFunction(()=>document.querySelector(".save-status").textContent.includes("저장 완료"),{},{timeout:15000});
+ await page.reload();await viewport.waitFor();
+ assert.equal(await frames.nth(1).locator(".interactive .field-title .field-text").innerText(),"두 번째 프레임 직접 편집");
+ assert.equal(await frames.nth(0).locator(".interactive .field-title .field-text").innerText(),firstTitle);
+ assert.deepEqual(errors,[]);
+ console.log("Multi-frame isolation, independent edits, geometry precision, multi-select, align, zoom, hand pan, seamless view, panel sizing, mobile and persistence passed.");
+}catch(e){
+ console.log("PAGE ERRORS",errors);console.log("PAGE TEXT",(await page.locator("body").innerText()).slice(0,2500));
+ await shot("failure");throw e;
+}finally{await browser.close();}
