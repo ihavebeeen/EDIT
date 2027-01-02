@@ -2895,3 +2895,70 @@ html { -webkit-text-size-adjust: 100%; }
   .studio-workspace .right-panel .inspector-section .hex-color-field .hex-color-input {font-size:16px;}
   .studio-workspace .right-panel .inspector-section .hex-color-field .color-swatch {width:20px;height:20px;min-width:20px;max-width:20px;flex-basis:20px;}
 }
+
+/* Color editor and range typography share the studio's compact, flat controls.
+   The floating panel is portaled so scrollable inspector sections cannot crop it. */
+.checker-bg {background-color:#fff;background-image:conic-gradient(#d7dbd6 25%,#fff 0 50%,#d7dbd6 0 75%,#fff 0);background-size:8px 8px;}
+.studio-workspace .right-panel .inspector-section .hex-color-field .color-swatch {
+  position:relative;display:block;overflow:hidden;border:1px solid #0002;padding:0;border-radius:3px;cursor:pointer;
+  background-color:#fff;background-image:conic-gradient(#d7dbd6 25%,#fff 0 50%,#d7dbd6 0 75%,#fff 0);background-size:8px 8px;
+}
+.studio-workspace .right-panel .inspector-section .color-swatch i,.color-preview i {position:absolute;inset:0;display:block;}
+.studio-workspace .right-panel .inspector-section .color-alpha-trigger {
+  flex:0 0 auto;display:flex;align-items:center;justify-content:flex-end;min-width:0;padding:0 0 0 4px;
+  margin:0;border-left:1px solid #dfe3dd;height:65%;font:10px var(--font-mono);color:var(--inspect-muted);
+}
+.studio-workspace .right-panel .inspector-section .hex-color-field {gap:4px;padding:0 5px;}
+.studio-workspace .right-panel .inspector-section .hex-color-field .hex-color-input {font-size:11px;}
+.studio-workspace .right-panel .text-range-badge {margin-left:auto;font-size:10px;font-weight:550;color:#426c4b;background:#e6ede4;padding:3px 5px;border-radius:3px;white-space:nowrap;}
+.studio-workspace .right-panel .text-format-segment button[aria-pressed="mixed"] {background:#dddeda;color:#516154;}
+.retained-text-selection {background-color:rgba(104,157,113,.35);box-decoration-break:clone;-webkit-box-decoration-break:clone;}
+.free-text-content.editing .retained-text-selection,.field-text:focus .retained-text-selection {background-color:transparent;}
+.color-popover {
+ position:fixed;z-index:2000;width:min(260px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;
+ display:flex;flex-direction:column;gap:12px;padding:11px;background:#fff;color:#292e29;
+ border:1px solid #dce2d9;border-radius:8px;box-shadow:0 8px 24px #15231c28,0 2px 6px #15231c13;
+ font:12px var(--font);text-wrap:wrap;word-break:keep-all;overscroll-behavior:contain;
+}
+.color-popover-header {display:flex;align-items:center;justify-content:space-between;height:21px;margin:0 0 1px;}
+.color-popover-header strong {font-size:12px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.color-popover-close {width:24px;height:24px;display:grid;place-items:center;padding:0;color:#626b64;border-radius:4px;}
+.color-popover-close:hover {background:#f0f2ee;}
+.color-sv {
+  height:156px;flex:none;position:relative;border-radius:4px;cursor:crosshair;touch-action:none;
+  background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,transparent),var(--hue);
+}
+.color-sv i,.color-hue i,.color-alpha i {position:absolute;display:block;pointer-events:none;border:2px solid white;border-radius:50%;box-shadow:0 0 0 1px #2530256b,0 1px 3px #0003;transform:translate(-50%,-50%);width:14px;height:14px;z-index:1;}
+.color-track-row {display:flex;align-items:center;gap:10px;min-width:0;}
+.color-preview {width:37px;height:37px;border-radius:50%;border:1px solid #0002;position:relative;flex:0 0 37px;overflow:hidden;}
+.color-channel-stack {display:flex;flex-direction:column;gap:10px;flex:1;min-width:0;padding:0 1px;}
+.color-hue,.color-alpha {height:11px;border-radius:6px;position:relative;cursor:ew-resize;touch-action:none;}
+.color-hue {background:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);}
+.color-alpha {outline:1px solid #0001;}
+.color-alpha b {position:absolute;inset:0;border-radius:inherit;pointer-events:none;}
+.color-hue i,.color-alpha i {top:50%;width:14px;height:14px;}
+.color-popover-values {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:7px;align-items:end;}
+.color-popover-values label,.color-popover-values .alpha-input-row {min-width:0;display:flex;flex-direction:column;gap:4px;color:#6d746e;font-size:10px;line-height:1.2;}
+.color-popover-values .hex-color-input,.color-popover .number-scrub {height:28px;min-height:28px;min-width:0;width:100%;background:#f2f4f1;padding:0 7px;border:1px solid transparent;border-radius:4px;color:#2c302d;font:12px var(--font-mono);text-transform:uppercase;}
+.color-popover-values .hex-color-input:focus,.color-popover .number-scrub:focus-within {outline:none;border-color:#7e9c82;background:#fff;}
+.color-popover-values .hex-color-input[aria-invalid="true"] {border-color:#c37676;}
+.color-popover .number-scrub {display:flex;align-items:center;gap:4px;cursor:ew-resize;touch-action:pan-y;}
+.color-popover .number-scrub input {flex:1;min-width:0;width:0;height:100%;border:0;outline:none;background:transparent;padding:0;font:12px var(--font-mono);cursor:ew-resize;}
+.color-popover .number-scrub input:focus {cursor:text;}
+.color-popover .number-scrub .scrub-unit {color:#6d746e;font-size:10px;}
+.color-popover .number-scrub.scrubbing {background:#e4ede3;}
+@media(max-width:950px){
+ .studio-workspace .right-panel .inspector-section .hex-color-field .hex-color-input {font-size:16px;}
+ .studio-workspace .right-panel .inspector-section .color-alpha-trigger {font-size:11px;}
+ .color-popover-values .hex-color-input,.color-popover .number-scrub input {font-size:16px;}
+ .color-popover-values .hex-color-input,.color-popover .number-scrub {height:32px;}
+}
+@media(max-width:370px){
+ .studio-workspace .right-panel .inspector-section .hex-color-field .hex-color-input {font-size:13px;}
+}
+/* On a very narrow desktop inspector, keep all six HEX digits visible.
+   The swatch still opens the full alpha editor. */
+.studio-workspace .right-panel .hex-color-field {container-type:inline-size;}
+@container (max-width:100px) {
+  .studio-workspace .right-panel .inspector-section .hex-color-field .color-alpha-trigger {display:none;}
+}

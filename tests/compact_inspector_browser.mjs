@@ -35,7 +35,8 @@ try{
  await right.getByLabel("박스 너비",{exact:true}).fill("520");
  const align=right.getByRole("button",{name:"캔버스 가로 중앙 정렬",exact:true});await align.click();
  await check("text");await screenshot("02-text");
- const rich=right.getByLabel("자유 텍스트 문구",{exact:true});await rich.scrollIntoViewIfNeeded();
+ const color=right.getByLabel("빠른 글자색 HEX",{exact:true});await color.scrollIntoViewIfNeeded();
+ assert.equal(await right.getByRole("heading",{name:"부분 텍스트 서식",exact:true}).count(),0);
  await screenshot("03-text-detail");
  await right.getByRole("button",{name:"잠금",exact:true}).click();assert(await right.getByLabel("박스 너비",{exact:true}).isDisabled());
  await right.getByRole("button",{name:"잠금 해제",exact:true}).click();assert(await right.getByLabel("박스 너비",{exact:true}).isEnabled());

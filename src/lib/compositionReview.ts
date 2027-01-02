@@ -1,12 +1,10 @@
 import { baseTextStyle, type Slide, type FloatingElement, type ShapeLayer, type TextLayer, type TextStyle } from "../types/schema";
 import { shapeDefaults } from "./shapeGeometry";
+import { parseHex,colorHex } from "./color";
 const gray=(value:string,fallback="#bdbdbd")=>{
-  const raw=value.trim();
-  if(!/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(raw))return fallback;
-  const hex=raw.length===4?raw.slice(1).split("").map(c=>c+c).join(""):raw.slice(1);
-  const r=parseInt(hex.slice(0,2),16),g=parseInt(hex.slice(2,4),16),b=parseInt(hex.slice(4,6),16);
-  const channel=Math.round(r*.2126+g*.7152+b*.0722).toString(16).padStart(2,"0");
-  return "#"+channel.repeat(3);
+  const c=parseHex(value);if(!c)return fallback;
+  const channel=Math.round(c.r*.2126+c.g*.7152+c.b*.0722);
+  return colorHex({r:channel,g:channel,b:channel,a:c.a});
 };
 const grayType=(style:Partial<TextStyle>)=>({...style,...(style.color?{color:gray(style.color,"#252525")}:{})});
 /** A read-only diagnostic projection. Every placed picture or decoration becomes a flat

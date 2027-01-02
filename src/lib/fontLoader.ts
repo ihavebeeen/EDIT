@@ -21,6 +21,7 @@ export function ensureFontStyles(id?:FontFamily):Promise<unknown> {
 export async function ensureSlideFonts(slide:Slide) {
   const ids=new Set<FontFamily>();
   for(const style of Object.values(slide.fieldStyles??{}))if(style?.fontFamily)ids.add(style.fontFamily);
-  for(const l of slide.floating)if(l.kind==="text"&&!l.hidden&&l.textStyle.fontFamily)ids.add(l.textStyle.fontFamily);
+  for(const marks of Object.values(slide.fieldMarks??{}))for(const mark of marks??[])if(mark.fontFamily)ids.add(mark.fontFamily);
+  for(const l of slide.floating)if(l.kind==="text"&&!l.hidden){if(l.textStyle.fontFamily)ids.add(l.textStyle.fontFamily);for(const mark of l.marks??[])if(mark.fontFamily)ids.add(mark.fontFamily);}
   await Promise.all([...ids].map(ensureFontStyles));
 }

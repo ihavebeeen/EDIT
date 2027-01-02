@@ -27,6 +27,7 @@ export function LayoutIcon({ layout }: { layout: Layout }) {
 export function Range({
   label,
   inputLabel,
+  mixed = false,
   value,
   min,
   max,
@@ -38,6 +39,7 @@ export function Range({
 }: {
   label: string;
   inputLabel?: string;
+  mixed?: boolean;
   value: number;
   min: number;
   max: number;
@@ -50,7 +52,7 @@ export function Range({
   const Icon=label.includes("곡률")?CornerDownRight:label.includes("테두리")||label.includes("두께")?Square:label==="크롭 X"||label==="X 위치"?MoveHorizontal:label==="크롭 Y"||label==="Y 위치"?MoveVertical:label.includes("확대")?ZoomIn:label.includes("글자 크기")||label.endsWith("크기")?Type:label.includes("크롭")?Crop:undefined;
   return <div className="range-control scrub-property-row">
     <span className="scrub-label">{label}</span>
-    <NumberScrub label={inputLabel??label+" 값"} value={value} min={min} max={max} step={step} scrubStep={step<1?Math.min(step,.01):step} unit={unit}
+    <NumberScrub label={inputLabel??label+" 값"} value={mixed?undefined:value} fallback={value} placeholder={mixed?"혼합":undefined} min={min} max={max} step={step} scrubStep={step<1?Math.min(step,.01):step} unit={unit}
       prefix={Icon?<Icon size={13}/>:undefined} onChange={onChange} begin={begin} end={end}/>
   </div>;
 }

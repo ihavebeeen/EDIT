@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import ts from "typescript";
+const cache=new Map();
+function load(file){
+  file=path.resolve(file);if(cache.has(file))return cache.get(file).exports;
+  const mod={exports:{}};cache.set(file,mod);
+  const source=ts.transpileModule(fs.readFileSync(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const req=name=>name.startsWith(".")?load(path.resolve(path.dirname(file),name.endsWith(".ts")?name:name+".ts")):createRequire(file)(name);
+  new Function("require","module","exports",source)(req,mod,mod.exports);return mod.exports;
+}
+const {parseHex,normalizeHex,colorHex,rgbToHsv,hsvToRgb}=load("src/lib/color.ts");
+assert.equal(normalizeHex("#AbC"),"#aabbcc");assert.equal(normalizeHex("#Abc8"),"#aabbcc88");
+assert.equal(normalizeHex("ffcc00ff"),"#ffcc00");assert.equal(normalizeHex("nothex"),null);
+for(const v of ["#ff0000","#ccffaa66","#00000000","#ffffff","#12345680"])assert.equal(colorHex(hsvToRgb(rgbToHsv(parseHex(v)))),v);
+const {formatRange,rebaseMarks,rangeStyle,clearCharacterOverrides}=load("src/lib/richText.ts");
+const {baseTextStyle,blankSlide,newDraft}=load("src/types/schema.ts"),cmd=load("src/store/commands.ts");
+const text="Alpha Beta Gamma";
+let marks=formatRange(text,[],0,5,{fontSize:72,fontWeight:900,color:"#12345680",fontFamily:"serif",italic:true,underline:true,letterSpacing:1});
+marks=formatRange(text,marks,3,10,{italic:false,color:"#219955",underline:false});
+assert.equal(marks.length,3);assert.equal(marks[1].italic,false);assert.equal(marks[1].underline,false);
+const mix=rangeStyle(baseTextStyle,text,marks,{text,start:0,end:10});
+assert(mix.mixed.includes("color")&&mix.mixed.includes("fontWeight")&&mix.mixed.includes("italic"));
+assert.equal(rangeStyle(baseTextStyle,text,marks,{text,start:0,end:3}).value.color,"#12345680");
+assert.equal(clearCharacterOverrides(text,marks,{color:"#ffffff"})[0].fontSize,72);
+assert(clearCharacterOverrides(text,marks,{color:"#ffffff"}).every(m=>!m.color));
+assert.equal(rebaseMarks(text,"!"+text,marks)[0].start,1);
+const slide=blankSlide(),base={...newDraft(),slides:[slide]};
+let draft=cmd.addTextLayer(base,slide.id,"layer");draft=cmd.updateTextLayer(draft,slide.id,"layer",text);
+draft=cmd.editTextLayerStyle(draft,slide.id,"layer",{color:"#12345680",fontSize:72},{start:0,end:5,text});
+let layer=draft.slides[0].floating[0];assert.equal(layer.textStyle.color,baseTextStyle.color===slide.style.color?baseTextStyle.color:slide.style.color);assert.equal(layer.marks[0].color,"#12345680");
+draft=cmd.editTextLayerStyle(draft,slide.id,"layer",{color:"#aabbcc"});layer=draft.slides[0].floating[0];assert.equal(layer.textStyle.color,"#aabbcc");assert.equal(layer.marks[0].color,undefined);assert.equal(layer.marks[0].fontSize,72);
+console.log("Color round trips, alpha, mixed/false overrides and selected-range edits passed.");

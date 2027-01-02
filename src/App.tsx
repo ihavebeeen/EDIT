@@ -62,7 +62,7 @@ import type {
   ShapeKind,
   SlideStyle,
   Field,
-  FloatingElement, AlignTarget, TextRange, TextMarkPatch,
+  FloatingElement, AlignTarget, TextRange,
 } from "./types/schema";
 import { blankSlide, newDraft, uid, legacyCrop, isImageLayer } from "./types/schema";
 import * as cmd from "./store/commands";
@@ -87,7 +87,7 @@ import { downloadPrivatePack, unpackPrivateRepositoryArchive, localPrivatePackRe
 import { loadPenpotTemplate, importPenpotTemplates } from "./lib/penpotTemplates";
 import TextInspector from "./components/TextInspector";
 import CutoutStudio, { type CutoutSource } from "./components/CutoutStudio";
-import RichTextInspector from "./components/RichTextInspector";
+import { rangeStyle } from "./lib/richText";
 import { resolvedFieldStyle, fieldNames } from "./lib/textStyle";
 import ShapeInspector from "./components/ShapeInspector";
 import NumberScrub from "./components/NumberScrub";
@@ -597,7 +597,7 @@ export default function App() {
   const selectFrameElement=useCallback((id:string,s:Selection,panel?:RightTab,keepMulti=false)=>{
     if(activeFrameRef.current!==id){end();activeFrameRef.current=id;setSelectedId(id);keepMulti=false;}
     if(!keepMulti){const next=s?.kind==="layer"?[s.id]:[];multiRef.current=next;setMultiIds(next);}
-    setRichSelection(previous=>previous&&previous.slideId===id&&s&&s.kind!=="photo"&&s.kind===previous.kind&&s.id===previous.id?previous:null);
+    setRichSelection(null);
     selectionRef.current=s;setSelection(s);
     setRightTab(s?(panel??"edit"):"design");
   },[end]);
@@ -620,9 +620,6 @@ export default function App() {
     if(!draftId||activeFrameRef.current!==id)return;
     setRichSelection(prev=>prev?.draftId===draftId&&prev.slideId===id&&prev.kind===target.kind&&prev.id===target.id&&sameJson(prev.range,range)?prev:{draftId,slideId:id,...target,range});
   },[draftId]);
-  const rememberTextRange=useCallback((target:{kind:"field"|"layer";id:string},range:TextRange)=>{
-    if(activeSlideId)rememberFrameRange(activeSlideId,target,range);
-  },[activeSlideId,rememberFrameRange]);
   const canvasHandlers=useMemo<Record<string,CanvasHandlers>>(()=>{
     if(!draftId)return {};
     return Object.fromEntries((JSON.parse(frameKey) as string[]).map(id=>{
@@ -644,15 +641,8 @@ export default function App() {
     }));
   },[draftId,frameKey,mutate,selectFrameElement,pickFrameLayer,begin,end,rememberFrameRange]);
   function currentTextRange(kind: "field" | "layer", id: string) {
-    return richSelection?.draftId === draft?.id && richSelection?.slideId === slide?.id &&
-      richSelection?.kind === kind && richSelection.id === id ? richSelection.range : null;
-  }
-  function applyRichFormat(kind: "field" | "layer", id: string, text: string, patch: TextMarkPatch) {
-    const range = currentTextRange(kind, id);
-    if (!slide || !range || range.text !== text || range.end <= range.start) return;
-    end();
-    mutate(d => kind === "field" ? cmd.formatFieldText(d,slide.id,id as Field,range.start,range.end,patch) :
-      cmd.formatTextLayer(d,slide.id,id,range.start,range.end,patch));
+    const r=richSelection?.draftId===draft?.id&&richSelection?.slideId===slide?.id&&richSelection?.kind===kind&&richSelection.id===id?richSelection.range:null;
+    return r&&r.end>r.start?r:null;
   }
   function createSlideFromTemplate() {
     if(defaultThemeRef(draftRef.current??undefined))openTemplateGallery("all",true);
@@ -1032,6 +1022,9 @@ export default function App() {
     if (slide) mutate((d) => cmd.updatePhoto(d, slide.id, patch));
   }
   const selectedLayer = selection?.kind === "layer" ? layers.find(l=>l.id===selection.id) : undefined;
+  const layerType=selectedLayer?.kind==="text"?rangeStyle(selectedLayer.textStyle,selectedLayer.text,selectedLayer.marks,currentTextRange("layer",selectedLayer.id)):null;
+  const fieldType=selection?.kind==="field"&&slide?rangeStyle(resolvedFieldStyle(slide,selection.id),slide.content[selection.id],slide.fieldMarks?.[selection.id],currentTextRange("field",selection.id)):null;
+
   const multiLayers=selectedLayer?layers.filter(l=>multiIds.includes(l.id)):[], movableLayers=multiLayers.filter(l=>!l.locked&&!l.hidden);
   const bulkBounds=movableLayers.length?{x:Math.min(...movableLayers.map(l=>l.x)),y:Math.min(...movableLayers.map(l=>l.y)),right:Math.max(...movableLayers.map(l=>l.x+l.width)),bottom:Math.max(...movableLayers.map(l=>l.y+l.height))}:null;
   function moveBulk(dx:number,dy:number){
@@ -1916,7 +1909,7 @@ export default function App() {
                   </button>
                   <div className="canvas-frame" style={{width:1080*scale,height:draft.height*scale}} onPointerDown={e=>{if(activeFrameRef.current!==page.id&&!(e.target as HTMLElement).closest("[data-element]"))selectFrameElement(page.id,null);}}>
                     <div className="canvas-transform" style={{transform:"scale("+scale+")"}}>
-                      <SlideCanvas slide={page} height={draft.height} urls={urls} scale={scale} interactive guides={active&&guides} selection={active?selection:null} selectedLayerIds={active?multiIds:undefined} handlers={canvasHandlers[page.id]}/>
+                      <SlideCanvas slide={page} height={draft.height} urls={urls} scale={scale} interactive guides={active&&guides} selection={active?selection:null} selectedLayerIds={active?multiIds:undefined} handlers={canvasHandlers[page.id]} textSelection={active&&richSelection?.slideId===page.id&&richSelection.draftId===draft.id&&richSelection.range.end>richSelection.range.start?richSelection:null}/>
                     </div>
                   </div>
                 </section>;
@@ -2028,23 +2021,14 @@ export default function App() {
                     </Section>
                     {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="이미지 도구"><button className="button secondary full inspector-cutout" onClick={()=>openCutout()}><Scissors size={16}/> 이미지 누끼 작업실 열기</button></Section>}
                     {selectedLayer.kind === "text" ? <>
-                      <TextInspector title="텍스트" value={selectedLayer.textStyle} begin={begin} end={end} box extras={<>
+                      <TextInspector title="텍스트" value={layerType!.value} range={layerType!.range} mixed={layerType!.mixed} begin={begin} end={end} box extras={<>
                         <div className="inspector-property-row auto-fit-row">
                           <span className="inspector-property-label">자동 글자 맞춤</span>
                           <button className="button secondary auto-fit-status" aria-pressed={!!selectedLayer.autoFit} aria-label={"자동 글자 맞춤 "+(selectedLayer.autoFit?"켜짐":"꺼짐")} onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}>{selectedLayer.autoFit?"켜짐":"꺼짐"}</button>
                         </div>
                         {fitResult?.id===selectedLayer.id&&<p className="layer-control-note auto-fit-detail">실제 크기 {fitResult.size}px{fitResult.overflow?" · 박스 밖으로 넘침":""}</p>}
                       </>}
-                        onStraighten={()=>mutate(d=>cmd.updateTextLayer(cmd.updateFloatingElement(d,slide.id,selectedLayer.id,{rotation:0}),slide.id,selectedLayer.id,undefined,{italic:false}))}
-                        onChange={patch=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,patch))}/>
-                      <RichTextInspector key={selectedLayer.id}
-                        text={selectedLayer.text} label="자유 텍스트 문구"
-                        range={currentTextRange("layer",selectedLayer.id)}
-                        onRange={range => rememberTextRange({kind:"layer",id:selectedLayer.id},range)}
-                        onText={text=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,text))}
-                        onFormat={patch=>applyRichFormat("layer",selectedLayer.id,selectedLayer.text,patch)}
-                        begin={begin} end={end}
-                      />
+                        onChange={patch=>mutate(d=>cmd.editTextLayerStyle(d,slide.id,selectedLayer.id,patch,layerType!.range))}/>
                     </> : selectedLayer.kind === "shape" ? (
                       <ShapeInspector
                         layer={selectedLayer}
@@ -2192,9 +2176,9 @@ export default function App() {
                 </div>
                 {selection?.kind === "field" && <TextInspector
                   title={fieldNames[selection.id] + " 개별 스타일"}
-                  value={resolvedFieldStyle(slide, selection.id)}
-                  onChange={patch => mutate(d => cmd.updateFieldStyle(d, slide.id, selection.id, patch))}
-                  onReset={() => mutate(d => cmd.updateFieldStyle(d, slide.id, selection.id, null))}
+                  value={fieldType!.value} range={fieldType!.range} mixed={fieldType!.mixed}
+                  onChange={patch => mutate(d => cmd.editFieldStyle(d, slide.id, selection.id, patch, fieldType!.range))}
+                  onReset={() => mutate(d => cmd.editFieldStyle(d, slide.id, selection.id, null, fieldType!.range))}
                   begin={begin} end={end}
                 />}
                 {rightTab==="edit"&&selection?.kind==="field"&&<Section title="텍스트 위치 및 박스">
@@ -2205,15 +2189,6 @@ export default function App() {
                   <button className="button secondary full" onClick={()=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,null))}>자동 박스 크기 복원</button>
                   <p className="layer-control-note">빈 값이면 템플릿이 크기를 자동 조절합니다. 높이를 줄이면 문구가 잘릴 수 있습니다.</p>
                 </Section>}
-                {selection?.kind === "field" && <RichTextInspector
-                  key={slide.id + selection.id}
-                  text={slide.content[selection.id]} label="부분 서식 문구"
-                  range={currentTextRange("field", selection.id)}
-                  onRange={range => rememberTextRange(selection,range)}
-                  onText={text => mutate(d => cmd.updateSlideContent(d,slide.id,{[selection.id]:text}))}
-                  onFormat={patch => applyRichFormat("field",selection.id,slide.content[selection.id],patch)}
-                  begin={begin} end={end}
-                />}
                 {rightTab==="edit"&&selection?.kind==="photo"&&slide.photo.assetId&&<Section title="사진 도구"><button className="button secondary full" onClick={()=>openCutout()}><Scissors size={16}/> 누끼 작업실 열기</button></Section>}
                 <Section title="배치 프리셋">
                   <LayoutPicker
