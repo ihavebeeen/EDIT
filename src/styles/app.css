@@ -2962,3 +2962,16 @@ html { -webkit-text-size-adjust: 100%; }
 @container (max-width:100px) {
   .studio-workspace .right-panel .inspector-section .hex-color-field .color-alpha-trigger {display:none;}
 }
+
+/* Export controls are compact, explicit, and keyboard-friendly. */
+.export-range-label{display:grid;gap:6px;font-size:12px;font-weight:650;margin:12px 0 3px}
+.export-range-label input{width:100%;min-width:0;height:34px;padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--panel);font-size:12px}
+.export-range-note,.export-range-error{font-size:11px;line-height:1.4;margin:3px 0 8px;color:var(--muted)}
+.export-range-error{color:#ac443d}.export-range-label input[aria-invalid=true]{border-color:#ac443d}
+.export-preview-toggle{display:flex;align-items:center;gap:7px;font-size:12px;margin:10px 0 12px;color:var(--ink)}
+.export-preview-surface{background:conic-gradient(#e5e7e2 25%,#f8faf6 0 50%,#e5e7e2 0 75%,#f8faf6 0) 0 0/16px 16px;border-radius:6px;margin-bottom:12px;display:grid;place-items:center;overflow:hidden}
+.export-preview-surface .export-preview{margin:0;max-height:44dvh;border:0;border-radius:0}
+.export-result-info{display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere;font-size:13px;margin-bottom:12px}
+.export-result-info span{font-size:11px;color:var(--muted)}
+.export-progress{display:block;width:100%;height:6px;accent-color:var(--brand);margin:7px 0 12px}
+.busy-overlay .button{margin-top:4px}

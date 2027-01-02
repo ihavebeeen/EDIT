@@ -50,11 +50,13 @@ export async function captureSlide(
   height: number,
   urls: Record<string, string>,
   scale: 1 | 2,
+  signal?: AbortSignal,
 ): Promise<Blob> {
+  const check=()=>{if(signal?.aborted)throw new DOMException("내보내기 취소","AbortError");};check();
   const key = captureKey(slide, height, scale, urls);
   const hit = lookup(slide, key);
-  if (hit) { await document.fonts.ready; return hit; }
-  await ensureSlideFonts(slide);
+  if (hit) { await document.fonts.ready; check(); return hit; }
+  await ensureSlideFonts(slide);check();
   const host = document.createElement("div");
   host.className = "export-host";
   document.body.appendChild(host);
@@ -69,13 +71,13 @@ export async function captureSlide(
       Array.from(target.querySelectorAll("img"), (img) => img.decode()),
     );
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
-    const blob = await snapdom.toBlob(target, {
+    check();const blob = await snapdom.toBlob(target, {
       format: "png",
       scale,
       dpr: 1,
       embedFonts: true,
     });
-    const size = await pngSize(blob);
+    check();const size = await pngSize(blob);
     const ok = size.width === 1080 * scale && size.height === height * scale;
     if (!ok) throw new Error("PNG 출력 크기가 일치하지 않습니다.");
     remember(slide, key, blob);
@@ -96,19 +98,23 @@ export function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 export const fileName = (i: number) => String(i + 1).padStart(2, "0") + ".png";
+export type ExportProgress={done:number;total:number;current?:number};
 export async function makeExportZip(
   d: Draft,
   urls: Record<string, string>,
   scale: 1 | 2,
-  progress: (n: number) => void,
+  progress: (p:ExportProgress) => void,
+  indices:number[]=d.slides.map((_,i)=>i),
+  signal?:AbortSignal,
 ) {
-  const zip = new JSZip();
-  for (let i = 0; i < d.slides.length; i++) {
-    progress(i + 1);
-    zip.file(
-      fileName(i),
-      await captureSlide(d.slides[i], d.height, urls, scale),
-    );
+  const check=()=>{if(signal?.aborted)throw new DOMException("내보내기 취소","AbortError");};
+  const zip = new JSZip();const total=indices.length;
+  for (let n=0;n<total;n++) {
+    check();const i=indices[n];progress({done:n,total,current:i+1});
+    try{zip.file(fileName(i),await captureSlide(d.slides[i],d.height,urls,scale,signal));}
+    catch(e){if(signal?.aborted)throw e;throw Error(i+1+"번 슬라이드: "+(e instanceof Error?e.message:"이미지 생성 실패"));}
   }
-  return { blob: await zip.generateAsync({ type: "blob", mimeType: "application/zip" }), name: d.name.replace(/[\\/:*?"<>|]/g, "_") + ".zip" };
+  check();progress({done:total,total});
+  const blob=await zip.generateAsync({type:"blob",mimeType:"application/zip"});check();
+  return {blob,name:d.name.replace(/[\\/:*?"<>|]/g,"_")+(total===d.slides.length?"":"-선택-"+total+"장")+".zip"};
 }

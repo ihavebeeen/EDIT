@@ -91,6 +91,7 @@ import { rangeStyle } from "./lib/richText";
 import { resolvedFieldStyle, fieldNames } from "./lib/textStyle";
 import ShapeInspector from "./components/ShapeInspector";
 import NumberScrub from "./components/NumberScrub";
+import { parseExportRange } from "./lib/exportRange";
 import ColorField from "./components/ColorField";
 import { shapeNames } from "./lib/shapeGeometry";
 import {
@@ -122,7 +123,7 @@ type LeftTab = "slides" | "layers" | "media";
 type MobilePane = "canvas" | LeftTab | "properties";
 type CutoutTarget = {draftId:string;slideId:string;slideNumber:number;source?:CutoutSource};
 type RightTab = "design" | "edit";
-type ExportFile = { blob: Blob; name: string; url: string };
+type ExportFile = { blob: Blob; name: string; url: string; count:number; width:number; height:number };
 const isAppleTouch = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 type SaveStatus = "loading" | "dirty" | "saving" | "saved" | "error";
 function IconButton({
@@ -226,6 +227,7 @@ export default function App() {
     [script, setScript] = useState(""),
     [draftList, setDraftList] = useState<Draft[]>([]),
     [exportScale, setExportScale] = useState<1 | 2>(1),
+    [exportRange,setExportRange]=useState(""),[previewBeforeSave,setPreviewBeforeSave]=useState(false),[exportProgress,setExportProgress]=useState<{done:number;total:number;current?:number;cancelling?:boolean}|null>(null),
     [exportFile, setExportFile] = useState<ExportFile | null>(null),
     [busy, setBusy] = useState(""),
     [dragOver, setDragOver] = useState(false),
@@ -240,6 +242,7 @@ export default function App() {
     [leftCollapsed,setLeftCollapsed]=useState(false),
     [rightCollapsed,setRightCollapsed]=useState(false);
   const [multiIds,setMultiIds]=useState<string[]>([]);
+  const exportAbort=useRef<AbortController|null>(null);
   const multiRef=useRef<string[]>([]);
   const scaleRef=useRef(scale), activeFrameRef=useRef(selectedId), selectionRef=useRef(selection);
   scaleRef.current=scale; activeFrameRef.current=selectedId; selectionRef.current=selection;
@@ -1335,30 +1338,30 @@ export default function App() {
       toast("초안 작업에 실패했습니다.");
     }
   }
-  async function runExport(all: boolean) {
-    if (!draft || !slide) return;
-    setModal(null);
-    setExportFile(null);
-    setBusy(all ? "슬라이드 1 / " + draft.slides.length : "PNG 생성 중");
-    try {
-      const { captureSlide, download, makeExportZip } = await import("./lib/export");
-      const result = all
-        ? await makeExportZip(draft, urls, exportScale, n => setBusy("슬라이드 " + n + " / " + draft.slides.length))
-        : { blob: await captureSlide(slide, draft.height, urls, exportScale), name: fileName(index) };
-      // Safari needs a fresh user gesture for reliable downloads and native sharing.
-      if (isAppleTouch() || matchMedia("(max-width: 950px) and (pointer: coarse)").matches) {
-        setExportFile({ ...result, url: URL.createObjectURL(result.blob) });
-      } else {
-        download(result.blob, result.name);
-        toast("내보내기가 완료되었습니다.");
-      }
-    } catch (e) {
-      console.error(e);
-      toast("내보내기 실패: " + (e instanceof Error ? e.message : "다시 시도해 주세요."));
-    } finally {
-      setBusy("");
-    }
+  async function runExport(all:boolean,forcePreview=false) {
+    if(!draft||!slide||exportAbort.current||busy)return;
+    const range=parseExportRange(exportRange,draft.slides.length);
+    if(all&&range.error){toast(range.error);return;}
+    const indices=all?range.indices:[index],count=indices.length;
+    if(!count)return;
+    const abort=new AbortController();exportAbort.current=abort;
+    setModal(null);setExportFile(null);setBusy(all?"ZIP 생성 중":"PNG 생성 중");
+    setExportProgress({done:0,total:count,current:indices[0]+1});
+    try{
+      const {captureSlide,download,makeExportZip}=await import("./lib/export");
+      const result=all
+        ?await makeExportZip(draft,urls,exportScale,p=>setExportProgress(old=>({...p,cancelling:old?.cancelling})),indices,abort.signal)
+        :{blob:await captureSlide(slide,draft.height,urls,exportScale,abort.signal),name:fileName(index)};
+      if(abort.signal.aborted)return;
+      setExportProgress({done:count,total:count});
+      if(forcePreview||previewBeforeSave||isAppleTouch()||matchMedia("(max-width: 950px) and (pointer: coarse)").matches)
+        setExportFile({...result,url:URL.createObjectURL(result.blob),count,width:1080*exportScale,height:draft.height*exportScale});
+      else{download(result.blob,result.name);toast(count+"장 내보내기가 완료되었습니다.");}
+    }catch(e){
+      if(!abort.signal.aborted){console.error(e);toast("내보내기 실패: "+(e instanceof Error?e.message:"다시 시도해 주세요."));setModal("export");}
+    }finally{exportAbort.current=null;setExportProgress(null);setBusy("");if(abort.signal.aborted)toast("내보내기를 취소했습니다. 편집 작업은 그대로 유지됩니다.");}
   }
+  function cancelExport(){const abort=exportAbort.current;if(!abort)return;abort.abort();setExportProgress(p=>p?{...p,cancelling:true}:p);}
   function shareExport() {
     if (!exportFile) return;
     const file = new File([exportFile.blob], exportFile.name, { type: exportFile.blob.type || (exportFile.name.endsWith(".zip") ? "application/zip" : "image/png") });
@@ -1528,7 +1531,7 @@ export default function App() {
         <button
           className="button primary"
           disabled={!!busy}
-          onClick={() => setModal("export")}
+          onClick={() => {setExportRange("");setModal("export");}}
         >
           <Download size={17} /> 내보내기 <ChevronDown size={14} />
         </button>
@@ -2384,8 +2387,8 @@ export default function App() {
       </nav>
       {cutoutTarget&&<CutoutStudio source={cutoutTarget.source} slideNumber={cutoutTarget.slideNumber} onClose={()=>setCutoutTarget(null)} onApply={addCutout}/>}
       {exportFile && <Modal title="파일 준비 완료" onClose={() => setExportFile(null)}>
-        <p className="modal-desc">{exportFile.name} · 다운로드하거나 iPhone 공유 메뉴에서 저장하세요.</p>
-        {exportFile.name.endsWith(".png") && <img className="export-preview" src={exportFile.url} alt="내보낸 슬라이드 미리보기" />}
+        <div className="export-result-info"><strong>{exportFile.name}</strong><span>{exportFile.count}장 · {exportFile.width} × {exportFile.height} px · {(exportFile.blob.size/1048576).toFixed(2)} MB</span></div>
+        {exportFile.name.endsWith(".png") && <div className="export-preview-surface"><img className="export-preview" src={exportFile.url} alt="내보낸 슬라이드 미리보기" /></div>}
         <div className="export-buttons">
           <a className="button primary full" href={exportFile.url} download={exportFile.name}><Download size={18}/> {exportFile.name} 저장</a>
           {typeof navigator.share === "function" && <button className="button secondary full" onClick={shareExport}><Share2 size={18}/> 공유 / 사진 또는 파일에 저장</button>}
@@ -2512,6 +2515,7 @@ export default function App() {
                 className={
                   "export-option" + (exportScale === n ? " chosen" : "")
                 }
+                aria-pressed={exportScale===n}
                 onClick={() => setExportScale(n)}
               >
                 <span className="radio-dot" />
@@ -2526,6 +2530,9 @@ export default function App() {
               </button>
             ))}
           </div>
+          <label className="export-range-label"><span>ZIP 슬라이드 범위</span><input aria-label="내보낼 슬라이드 범위" value={exportRange} placeholder={"전체 1-"+draft.slides.length+" (예: 1, 3-5)"} onChange={e=>setExportRange(e.target.value)} aria-invalid={!!parseExportRange(exportRange,draft.slides.length).error}/></label>
+          {parseExportRange(exportRange,draft.slides.length).error?<p className="export-range-error" role="alert">{parseExportRange(exportRange,draft.slides.length).error}</p>:<p className="export-range-note">{parseExportRange(exportRange,draft.slides.length).indices.length}장 · 원래 슬라이드 번호로 저장</p>}
+          <label className="export-preview-toggle"><input type="checkbox" checked={previewBeforeSave} onChange={e=>setPreviewBeforeSave(e.target.checked)}/> 다운로드 전 파일 확인</label>
           <div className="export-buttons">
             <button
               className="button secondary full"
@@ -2535,9 +2542,10 @@ export default function App() {
             </button>
             <button
               className="button primary full"
+              disabled={!!parseExportRange(exportRange,draft.slides.length).error}
               onClick={() => void runExport(true)}
             >
-              <Download size={18} /> 전체 {draft.slides.length}장 ZIP 다운로드
+              <Download size={18} /> {exportRange.trim()?"선택 "+parseExportRange(exportRange,draft.slides.length).indices.length:"전체 "+draft.slides.length}장 ZIP 다운로드
             </button>
           </div>
         </Modal>
@@ -2547,7 +2555,7 @@ export default function App() {
           <div>
             <LoaderCircle className="spin" size={26} />
             <strong>{busy}</strong>
-            <p>{busy.includes("프리셋")?"편집 가능한 슬라이드를 준비하고 있습니다.":busy.includes("PNG")||busy.includes("ZIP")?"고해상도 이미지를 준비하고 있습니다.":"잠시만 기다려 주세요."}</p>
+            {exportProgress?<><p role="status">{exportProgress.cancelling?"현재 렌더링 종료 후 취소합니다.":exportProgress.current?exportProgress.current+"번 슬라이드 렌더링 · "+exportProgress.done+" / "+exportProgress.total+"장 완료":"파일 압축 중 · "+exportProgress.total+"장 완료"}</p><progress className="export-progress" max={exportProgress.total} value={exportProgress.done} aria-label="내보내기 진행률"/><button className="button secondary full" disabled={exportProgress.cancelling} onClick={cancelExport}>{exportProgress.cancelling?"취소 중…":"취소"}</button></>:<p>{busy.includes("프리셋")?"편집 가능한 슬라이드를 준비하고 있습니다.":"잠시만 기다려 주세요."}</p>}
           </div>
         </div>
       )}
