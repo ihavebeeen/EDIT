@@ -305,10 +305,11 @@ export async function prepareAsset(
 }
 export function clipboardImages(dt: DataTransfer | null) {
   if (!dt) return [];
-  return Array.from(dt.items)
+  const items=Array.from(dt.items)
     .filter((i) => i.kind === "file" && i.type.startsWith("image/"))
     .map((i) => i.getAsFile())
-    .filter((f): f is File => !!f)
+    .filter((f): f is File => !!f);
+  return (items.length?items:Array.from(dt.files).filter(f=>f.type.startsWith("image/")||supported(f.name)))
     .map((f, i) => {
       const ext = Object.keys(types).find((e) => types[e] === f.type) || "png";
       return new File(

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { ArrowLeft, Brush, Check, Download, Eraser, Hand, ImagePlus, LoaderCircle, Minus, Plus, RotateCcw, Scissors, Upload, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import "./CutoutStudio.css";
 import NumberScrub from "./NumberScrub";
+import { clipboardImages } from "../lib/assets";
+import { prepareInpaint, composeInpaint } from "../lib/inpaint";
 import { cropBounds, paintMaskSegment, refineMask, type MaskPoint, type MaskStroke } from "../lib/cutoutMask";
 
 type Prompt={x:number;y:number;label:0|1};
@@ -9,7 +11,8 @@ type Candidate={score:number;alpha:Uint8Array};
 type MaskResult={width:number;height:number;candidates:Candidate[]};
 export type CutoutSource={url:string;name:string};
 type Effect="original"|"mono"|"halftone";
-type Props={source?:CutoutSource;canReplace?:boolean;slideNumber:number;onClose:()=>void;onApply:(file:File,mode:"replace"|"new")=>Promise<void>};
+export type CutoutPair={foreground:File;background:File;original:File;bounds:{x:number;y:number;width:number;height:number};replace:boolean};
+type Props={canTrimPair?:boolean;onApplyPair:(pair:CutoutPair)=>Promise<void>;source?:CutoutSource;canReplace?:boolean;slideNumber:number;onClose:()=>void;onApply:(file:File,mode:"replace"|"new")=>Promise<void>};
 type Loaded={image:HTMLImageElement;name:string;width:number;height:number};
 type Phase="empty"|"loading"|"ready"|"selecting"|"error";
 const maxImageSide=4096;
@@ -45,17 +48,22 @@ function candidateThumbnail(source:Loaded,mask:MaskResult,candidate:Candidate){
   ctx.globalCompositeOperation="destination-in";ctx.drawImage(alphaCanvas(mask,candidate),-bounds.x*ratio,-bounds.y*ratio,source.width*ratio,source.height*ratio);
   return c.toDataURL("image/png");
 }
-export default function CutoutStudio({source,canReplace=false,slideNumber,onClose,onApply}:Props){
+export default function CutoutStudio({source,canReplace=false,slideNumber,onClose,onApply,canTrimPair=false,onApplyPair}:Props){
   const worker=useRef<Worker|null>(null), current=useRef(0),revision=useRef(0),fileInput=useRef<HTMLInputElement>(null),fileUrl=useRef<string|null>(null),original=useRef<Loaded|null>(null),live=useRef(true);
   const [loaded,setLoaded]=useState<Loaded|null>(null),[phase,setPhase]=useState<Phase>("empty"),[status,setStatus]=useState("사진을 선택하세요."),[detail,setDetail]=useState("");
-  const [points,setPoints]=useState<Prompt[]>([]),[mode,setMode]=useState<0|1>(1),[mask,setMask]=useState<MaskResult|null>(null),[candidate,setCandidate]=useState(0),[preview,setPreview]=useState<"mask"|"cutout"|"original">("mask"),[applying,setApplying]=useState(false),[trim,setTrim]=useState(!canReplace);
+  const [points,setPoints]=useState<Prompt[]>([]),[mode,setMode]=useState<0|1>(1),[mask,setMask]=useState<MaskResult|null>(null),[candidate,setCandidate]=useState(0),[preview,setPreview]=useState<"mask"|"cutout"|"original"|"background">("mask"),[applying,setApplying]=useState(false),[trim,setTrim]=useState(!canReplace);
   const [applyMode,setApplyMode]=useState<"replace"|"new">(canReplace?"replace":"new"),[sourceChanged,setSourceChanged]=useState(false),[effect,setEffect]=useState<Effect>("original");
+  const [background,setBackground]=useState<HTMLCanvasElement|null>(null),[inpaintStatus,setInpaintStatus]=useState(""),[restoring,setRestoring]=useState(false),[repairPadding,setRepairPadding]=useState(6);
+  const inpaintWorker=useRef<Worker|null>(null),backgroundView=useRef<HTMLCanvasElement>(null);
   const maskView=useRef<HTMLCanvasElement>(null),resultView=useRef<HTMLCanvasElement>(null),stageRef=useRef<HTMLDivElement>(null);
   const [pan,setPan]=useState(false),[zoom,setZoom]=useState(100),[available,setAvailable]=useState({w:1,h:1}),[brush,setBrush]=useState<"erase"|"restore"|null>(null),[brushSize,setBrushSize]=useState(36),[feather,setFeather]=useState(0),[strokes,setStrokes]=useState<MaskStroke[]>([]),[cursor,setCursor]=useState<MaskPoint|null>(null);
   const panDrag=useRef<{id:number;x:number;y:number;left:number;top:number}|null>(null);
   const painting=useRef<{id:number;stroke:MaskStroke;alpha:Uint8Array}|null>(null),paintFrame=useRef<number|null>(null);
   const choice=useMemo(()=>{const base=mask?.candidates[candidate];return mask&&base?{...base,alpha:refineMask(base.alpha,mask.width,mask.height,strokes)}:null;},[mask,candidate,strokes]);
   const bounds=useMemo(()=>loaded&&mask&&choice?cropBounds(choice.alpha,mask.width,mask.height,loaded.width,loaded.height,trim,feather):null,[loaded,mask,choice,trim,feather]);
+  const stopInpaint=()=>{inpaintWorker.current?.terminate();inpaintWorker.current=null;};
+  useEffect(()=>{stopInpaint();setBackground(null);setRestoring(false);setInpaintStatus("");setPreview(p=>p==="background"?"mask":p);return stopInpaint;},[loaded,choice,repairPadding,phase]);
+  useEffect(()=>{if(background&&backgroundView.current){const c=backgroundView.current;c.width=background.width;c.height=background.height;c.getContext("2d")!.drawImage(background,0,0);}},[background,preview]);
   const thumbnails=useMemo(()=>loaded&&mask?mask.candidates.map(c=>candidateThumbnail(loaded,mask,c)):[],[loaded,mask]);
   useEffect(()=>{const el=stageRef.current;if(!el)return;const measure=()=>{const css=getComputedStyle(el);setAvailable({w:Math.max(1,el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)),h:Math.max(1,el.clientHeight-parseFloat(css.paddingTop)-parseFloat(css.paddingBottom))});};measure();const ro=new ResizeObserver(measure);ro.observe(el);return()=>ro.disconnect();},[]);
   useEffect(()=>()=>{if(paintFrame.current!==null)cancelAnimationFrame(paintFrame.current);},[]);
@@ -122,7 +130,7 @@ export default function CutoutStudio({source,canReplace=false,slideNumber,onClos
       e.preventDefault();const stroke:MaskStroke={points:[p],radius:brushSize/2/Math.max(mask.width,mask.height),restore:brush==="restore"};
       const alpha=new Uint8Array(choice.alpha);paintMaskSegment(alpha,mask.width,mask.height,p,p,stroke.radius,stroke.restore);painting.current={id:e.pointerId,stroke,alpha};e.currentTarget.setPointerCapture(e.pointerId);drawOverlay(alpha);return;
     }
-    if(brush||points.length>=30||preview==="cutout"||(e.button!==0&&e.button!==2))return;
+    if(brush||points.length>=30||preview==="cutout"||preview==="background"||(e.button!==0&&e.button!==2))return;
     e.preventDefault();submitPoints([...points,{...p,label:e.button===2?0:mode}]);
   }
   function pointerMove(e:ReactPointerEvent<HTMLDivElement>){
@@ -147,7 +155,34 @@ export default function CutoutStudio({source,canReplace=false,slideNumber,onClos
     if(!file)return;
     if(!file.type.startsWith("image/")&&!/\.(png|jpe?g|webp|avif|gif)$/i.test(file.name)){setDetail("PNG, JPG, WebP 등 이미지 파일을 선택하세요.");return;}setSourceChanged(true);setApplyMode("new");setTrim(true);if(phase==="loading"||phase==="selecting")releaseWorker();if(fileUrl.current)URL.revokeObjectURL(fileUrl.current);const url=URL.createObjectURL(file);fileUrl.current=url;void loadPhoto(url,file.name);
   }
-  const canApply=!!mask&&!!bounds&&phase==="ready"&&!applying;
+  useEffect(()=>{const paste=(e:ClipboardEvent)=>{if(applying)return;const files=clipboardImages(e.clipboardData);if(files.length){e.preventDefault();e.stopPropagation();pick(files[0]);}};window.addEventListener("paste",paste,true);return()=>window.removeEventListener("paste",paste,true);},[applying,phase]);
+  const canApply=!!mask&&!!bounds&&phase==="ready"&&!applying&&!restoring;
+  function generateBackground(){
+    if(!loaded||!mask||!choice||!canApply)return;
+    stopInpaint();setBackground(null);setDetail("");setInpaintStatus("복원 영역 준비 중");setRestoring(true);
+    try{
+      const input=prepareInpaint(loaded.image,loaded.width,loaded.height,choice.alpha,mask.width,mask.height,repairPadding);
+      const w=new Worker(new URL("../lib/inpaint.worker.ts",import.meta.url),{type:"module"});inpaintWorker.current=w;
+      const fail=(message:string)=>{if(inpaintWorker.current!==w)return;stopInpaint();setRestoring(false);setInpaintStatus("배경 복원 실패: "+message);};
+      w.onmessage=e=>{if(inpaintWorker.current!==w)return;const data=e.data;if(data.type==="status")setInpaintStatus(data.message);else if(data.type==="error")fail(data.message);else if(data.type==="result"){try{const c=composeInpaint(loaded.image,loaded.width,loaded.height,input.region,data.rgba,input.blend);stopInpaint();setBackground(c);setRestoring(false);setInpaintStatus("배경 복원 완료");setPreview("background");setBrush(null);}catch(err){fail(err instanceof Error?err.message:String(err));}}};
+      w.onerror=e=>fail(e.message||"브라우저에서 복원 모델을 실행하지 못했습니다.");
+      w.postMessage({rgb:input.rgb,mask:input.mask},[input.rgb.buffer,input.mask.buffer]);
+    }catch(e){stopInpaint();setRestoring(false);setInpaintStatus("배경 복원 실패: "+(e instanceof Error?e.message:String(e)));}
+  }
+  async function applyPair(){
+    if(!canApply||!background||!loaded||!mask||!choice)return;
+    setApplying(true);setDetail("");
+    try{
+      const replace=canReplace&&!sourceChanged&&applyMode==="replace",trimPair=!replace||canTrimPair;
+      const rect=cropBounds(choice.alpha,mask.width,mask.height,loaded.width,loaded.height,trimPair,feather);
+      if(!rect)throw Error("선택 영역이 비어 있습니다.");
+      const base=loaded.name.replace(/\.[^.]+$/,""),fg=composePhoto(loaded,mask,choice,trimPair,feather,effect);
+      const src=canvas(loaded.width,loaded.height);src.getContext("2d")!.drawImage(loaded.image,0,0,loaded.width,loaded.height);
+      const [a,b,o]=await Promise.all([imageBlob(fg),imageBlob(background),imageBlob(src)]);
+      await onApplyPair({foreground:new File([a],base+"-인물.png",{type:"image/png"}),background:new File([b],base+"-복원배경.png",{type:"image/png"}),original:new File([o],base+"-원본.png",{type:"image/png"}),bounds:rect,replace});
+    }catch(e){if(live.current){setDetail(e instanceof Error?e.message:"두 레이어를 추가하지 못했습니다.");setApplying(false);}}
+  }
+  async function downloadBackground(){if(!background)return;try{const url=URL.createObjectURL(await imageBlob(background)),a=document.createElement("a");a.href=url;a.download=(loaded?.name??"사진").replace(/\.[^.]+$/,"")+"-복원배경.png";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}catch{setInpaintStatus("배경 PNG 저장 실패");}}
   async function makeFile(){const src=original.current;if(!src||!mask)throw Error("먼저 피사체를 선택해 주세요.");
     if(!choice)throw Error("피사체를 선택해 주세요.");const result=composePhoto(src,mask,choice,trim,feather,effect);
     const blob=await imageBlob(result);return new File([blob],src.name.replace(/\.[^.]+$/,"")+"-누끼.png",{type:"image/png"});}
@@ -163,21 +198,23 @@ export default function CutoutStudio({source,canReplace=false,slideNumber,onClos
     <div className="cutout-body">
       <main className="cutout-workspace">
         <div className="cutout-viewbar">
-          <div className="segmented">{([["mask","선택 영역"],["cutout","누끼 미리보기"],["original","원본"]] as const).map(([v,label])=><button key={v} type="button" className={preview===v?"selected":""} disabled={v==="cutout"&&!mask} onClick={()=>{setPreview(v);if(v!=="mask")setBrush(null);}}>{label}</button>)}</div>
+          <div className="segmented">{([["mask","선택 영역"],["cutout","누끼 미리보기"],["original","원본"],["background","복원 배경"]] as const).map(([v,label])=><button key={v} type="button" className={preview===v?"selected":""} disabled={(v==="cutout"&&!mask)||(v==="background"&&!background)} onClick={()=>{setPreview(v);if(v!=="mask")setBrush(null);}}>{label}</button>)}</div>
           <div className="cutout-view-actions"><div className="cutout-zoom" aria-label="누끼 확대/축소"><button type="button" title="축소" aria-label="누끼 축소" disabled={!loaded||zoom<=100} onClick={()=>setZoom(v=>Math.max(100,v-50))}><ZoomOut size={16}/></button><button type="button" title="화면에 맞춤" aria-label="누끼 화면에 맞춤" onClick={()=>setZoom(100)} disabled={!loaded}>{zoom}%</button><button type="button" title="확대" aria-label="누끼 확대" disabled={!loaded||zoom>=400} onClick={()=>setZoom(v=>Math.min(400,v+50))}><ZoomIn size={16}/></button><button type="button" title="확대한 화면 이동" aria-label="누끼 화면 이동" aria-pressed={pan} disabled={!loaded} onClick={()=>setPan(v=>!v)}><Hand size={16}/></button></div><button className="button secondary" disabled={applying} onClick={()=>fileInput.current?.click()}><ImagePlus size={16}/> 사진 바꾸기</button></div>
         </div>
         <div className="cutout-stage" ref={stageRef} onDragOver={e=>{e.preventDefault();}} onDrop={e=>{e.preventDefault();if(!applying)pick(e.dataTransfer.files[0]);}}>
-          {!loaded?<button className="cutout-upload" onClick={()=>fileInput.current?.click()} disabled={applying}><Upload size={32}/><strong>사진 선택</strong><span>이미지를 끌어 놓거나 눌러 불러오기</span></button>:
+          {!loaded?<button className="cutout-upload" onClick={()=>fileInput.current?.click()} disabled={applying}><Upload size={32}/><strong>사진 선택</strong><span>이미지를 끌어 놓거나 붙여넣기 (Ctrl/⌘+V)</span></button>:
             <div className="cutout-image-area" style={{width:Math.max(available.w,displayW),height:Math.max(available.h,displayH)}}>
               <div className={"cutout-image "+(preview==="cutout"?"checkerboard":"")+(pan?" pan-mode":brush?" brush-mode":"")} style={{width:displayW,height:displayH}}
-                onPointerDown={preview==="cutout"&&!pan?undefined:pointerDown} onPointerMove={pointerMove} onPointerUp={finishPaint} onPointerCancel={finishPaint} onLostPointerCapture={finishPaint} onPointerLeave={()=>setCursor(null)} onContextMenu={e=>e.preventDefault()} aria-label="피사체 선택 이미지">
-                <img src={loaded.image.src} alt="누끼 원본" style={{visibility:preview==="cutout"?"hidden":"visible"}} draggable={false}/>
+                onPointerDown={(preview==="cutout"||preview==="background")&&!pan?undefined:pointerDown} onPointerMove={pointerMove} onPointerUp={finishPaint} onPointerCancel={finishPaint} onLostPointerCapture={finishPaint} onPointerLeave={()=>setCursor(null)} onContextMenu={e=>e.preventDefault()} aria-label="피사체 선택 이미지">
+                <img src={loaded.image.src} alt="누끼 원본" style={{visibility:preview==="cutout"||preview==="background"?"hidden":"visible"}} draggable={false}/>
                 {preview==="mask"&&mask&&<canvas ref={maskView} className="cutout-mask"/>}
                 {preview==="cutout"&&mask&&bounds&&<canvas ref={resultView} className="cutout-result"/>}
-                {preview!=="cutout"&&!brush&&points.map((p,i)=><span key={i} className={"cutout-point "+(p.label?"positive":"negative")} style={{left:p.x*100+"%",top:p.y*100+"%"}}>{p.label?"+":"−"}</span>)}
+                {preview==="background"&&background&&<canvas ref={backgroundView} className="cutout-result"/>}
+                {preview==="mask"&&!brush&&points.map((p,i)=><span key={i} className={"cutout-point "+(p.label?"positive":"negative")} style={{left:p.x*100+"%",top:p.y*100+"%"}}>{p.label?"+":"−"}</span>)}
                 {brush&&!pan&&cursor&&mask&&<span className="cutout-brush-cursor" style={{left:cursor.x*100+"%",top:cursor.y*100+"%",width:brushSize*displayW/mask.width,height:brushSize*displayH/mask.height}}/>}
               </div>
             </div>}
+          {restoring&&<div className="cutout-stage-status" role="status"><LoaderCircle className="spin" size={20}/>{inpaintStatus}</div>}
           {waiting&&<div className="cutout-stage-status" role="status"><LoaderCircle className="spin" size={20}/>{status}</div>}
         </div>
         <footer className="cutout-footer"><span>{loaded?loaded.name+" · 원본 "+loaded.width+" × "+loaded.height+(bounds?" · 출력 "+bounds.width+" × "+bounds.height:""):"PNG, JPG 또는 WebP"}</span><span>원본 사진은 변경되지 않음</span></footer>
@@ -193,6 +230,15 @@ export default function CutoutStudio({source,canReplace=false,slideNumber,onClos
           {mask?<><div className="cutout-candidates">{mask.candidates.map((c,i)=><button key={i} type="button" className={candidate===i?"selected":""} aria-pressed={candidate===i} disabled={waiting} onClick={()=>setCandidate(i)}>{thumbnails[i]&&<img className="candidate-thumbnail" src={thumbnails[i]} alt=""/>}영역 {i+1}<small>{Math.round(c.score*100)}%</small></button>)}</div><p className="cutout-help">여러 영역 후보 중 피사체 전체에 가장 잘 맞는 결과를 선택하세요. 점수는 모델의 추정값입니다.</p></>:<p className="cutout-help">피사체를 선택하면 최대 3가지 마스크 후보를 비교할 수 있어요.</p>}
           {mask&&<div className="cutout-refinement"><h3>경계 보정</h3><div className="cutout-brush-tools"><button type="button" aria-pressed={brush==="erase"} disabled={waiting||applying} onClick={()=>{setBrush("erase");setPan(false);setPreview("mask");}}><Eraser size={16}/> 지우기</button><button type="button" aria-pressed={brush==="restore"} disabled={waiting||applying} onClick={()=>{setBrush("restore");setPan(false);setPreview("mask");}}><Brush size={16}/> 복원</button></div><div className="cutout-number-row"><span>브러시 크기</span><NumberScrub label="브러시 크기" unit="px" min={4} max={200} value={brushSize} onChange={setBrushSize}/></div><div className="cutout-number-row"><span>경계 흐림</span><NumberScrub label="경계 흐림" unit="px" min={0} max={4} step={.5} value={feather} onChange={setFeather}/></div><div className="cutout-action-row"><button className="button secondary" disabled={!strokes.length||waiting} onClick={()=>setStrokes(s=>s.slice(0,-1))}><Undo2 size={15}/> 보정 취소</button><button className="button secondary" disabled={!strokes.length||waiting} onClick={()=>setStrokes([])}>보정 초기화</button></div><p className="cutout-help">확대 후 경계를 드래그하세요. AI 후보를 바꿔도 보정은 유지됩니다.</p></div>}
           <div className="cutout-output-controls"><label>사진 효과<select aria-label="누끼 사진 효과" value={effect} onChange={e=>{setEffect(e.target.value as Effect);if(mask)setPreview("cutout");}}><option value="original">원본 색상</option><option value="mono">흑백</option><option value="halftone">만화 · 흑백 망점</option></select></label>{canReplace&&!sourceChanged&&<label>적용 방식<select aria-label="누끼 적용 방식" value={applyMode} onChange={e=>{const mode=e.target.value as "replace"|"new";setApplyMode(mode);setTrim(mode==="new");}}><option value="replace">기존 사진 교체 · 원본 보존</option><option value="new">새 레이어 추가</option></select></label>}</div><label className="cutout-checkbox"><input type="checkbox" disabled={applyMode==="replace"} checked={trim} onChange={e=>setTrim(e.target.checked)}/> 투명 여백 자르고 추가</label>{bounds&&<p className="cutout-output-size">출력 {bounds.width} × {bounds.height} px</p>}{mask&&!bounds&&<p className="cutout-error">선택 영역이 비어 있습니다. 복원 또는 다른 영역을 선택하세요.</p>}
+        </div>
+        <div className="cutout-inspector-section cutout-inpaint">
+          <h3>인물과 배경 분리</h3>
+          <p className="cutout-help">선택한 대상을 지운 배경을 AI로 복원한 뒤 인물과 배경을 각각 레이어로 추가합니다.</p>
+          <div className="cutout-number-row"><span>복원 여유</span><NumberScrub label="복원 여유" unit="px" min={2} max={24} value={repairPadding} onChange={setRepairPadding}/></div>
+          {restoring?<button className="button secondary full" onClick={()=>{stopInpaint();setRestoring(false);setInpaintStatus("배경 복원을 취소했습니다.");}}>복원 취소</button>:<button className="button secondary full" disabled={!canApply} onClick={generateBackground}>{background?"배경 다시 복원":"인물 제거 · 배경 복원"}</button>}
+          {inpaintStatus&&<p role="status" className={inpaintStatus.includes("실패")?"cutout-error":"cutout-help"}>{inpaintStatus}</p>}
+          {background&&<><button className="button primary full" disabled={!canApply} onClick={applyPair}><Check size={16}/> 인물 + 배경 레이어로 추가</button><button className="button secondary full" onClick={downloadBackground} disabled={applying}><Download size={16}/> 복원 배경 PNG 저장</button></>}
+          <p className="cutout-help">LaMa · 사진은 브라우저에서 처리 · 최초 약 62 MB 모델 다운로드 · 복원은 실제 원래 배경이 아닌 추정입니다.</p>
         </div>
         <div className="cutout-inspector-section cutout-model-status"><h3>처리 상태</h3><p role="status">{waiting&&<LoaderCircle size={15} className="spin"/>}{status}</p>{detail&&<small className={phase==="error"?"cutout-error":""}>{detail}</small>}
           {phase==="error"&&<button className="button secondary full" onClick={()=>{const src=original.current;releaseWorker();if(src)void loadPhoto(src.image.src,src.name);else fileInput.current?.click();}}>다시 시도</button>}
