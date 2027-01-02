@@ -49,6 +49,12 @@ try{
  await hex("빠른 글자색","#AA330066");
  assert.equal(await rgb(text),base);
  await right.getByLabel("글자 굵기",{exact:true}).selectOption("900");
+ // Real typing instead of fill: the first digit 3 is below the minimum 12.
+ await field("글자 크기").click();
+ await field("글자 크기").press("ControlOrMeta+a");
+ await field("글자 크기").pressSequentially("34");
+ await field("글자 크기").press("Enter");
+ assert.equal(await field("글자 크기").inputValue(),"34","Typing 34 must not clamp the first digit");
  await field("글자 크기").fill("72");await field("글자 크기").press("Enter");
  await field("빠른 글꼴").selectOption("serif");
  await right.getByRole("button",{name:"기울임",exact:true}).click();await right.getByRole("button",{name:"밑줄",exact:true}).click();
