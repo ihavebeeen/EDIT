@@ -1,14 +1,14 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
-import {X,ArrowUp,ArrowDown,Check,Eye,EyeOff,RotateCcw,Plus,Trash2,WandSparkles,ZoomIn,ZoomOut,LoaderCircle} from "lucide-react";
+import {ArrowUp,ArrowDown,Check,Eye,EyeOff,RotateCcw,Plus,Trash2,WandSparkles,ZoomIn,ZoomOut,LoaderCircle} from "lucide-react";
 import NumberScrub from "./NumberScrub";
 import ColorField from "./ColorField";
 import {activeEffects,effectControls,effectPresets,MAX_EFFECTS,newEffect,normalizeEffects,presetFor,renderEffectPixels,type EffectKind,type EffectStep} from "../lib/imageEffects";
 import {uid} from "../types/schema";
 import "./EffectStudio.css";
-import ImageEditorModal from "./ImageEditorModal";
 
 export type EffectSource={url:string;name:string;steps:EffectStep[]};
-type Props={source:EffectSource;onClose:()=>void;onApply:(steps:EffectStep[],file?:File)=>Promise<void>};
+export type EffectCommit={steps:EffectStep[];file?:File};
+type Props={source:EffectSource;onApply:(steps:EffectStep[],file?:File)=>Promise<void>;onStepsChange:(steps:EffectStep[])=>void;onApplying:(value:boolean)=>void;applyDescription:string};
 type Raster={width:number;height:number;rgba:Uint8ClampedArray};
 const makeCanvas=(w:number,h:number)=>{const c=document.createElement("canvas");c.width=w;c.height=h;return c;};
 function raster(image:HTMLImageElement,maxSide:number):Raster{
@@ -22,13 +22,25 @@ function renderWorker(source:Raster,steps:EffectStep[],worker:Worker):Promise<Ra
   return new Promise((resolve,reject)=>{worker.onmessage=e=>{if(e.data.error)reject(Error(e.data.error));else resolve({...source,rgba:e.data.rgba});};worker.onerror=e=>reject(Error(e.message||"효과 처리에 실패했습니다."));const rgba=new Uint8ClampedArray(source.rgba);worker.postMessage({width:source.width,height:source.height,rgba,steps},[rgba.buffer]);});
 }
 function png(c:HTMLCanvasElement){return new Promise<Blob>((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error("사진 PNG를 만들지 못했습니다.")),"image/png"));}
+/** Render a second output plate from a shared edit session, preserving alpha and original. */
+export async function renderFileEffects(file:File,steps:EffectStep[]):Promise<EffectCommit|undefined>{
+  const normalized=normalizeEffects(steps);if(!normalized.length)return undefined;
+  if(!activeEffects(normalized).length)return {steps:normalized};
+  const url=URL.createObjectURL(file);let worker:Worker|undefined;
+  try{
+    const image=new Image();image.src=url;await image.decode();const original=raster(image,4096);
+    worker=new Worker(new URL("../lib/imageEffects.worker.ts",import.meta.url),{type:"module"});
+    const output=await renderWorker(original,normalized,worker),c=makeCanvas(output.width,output.height);paint(c,output);
+    return {steps:normalized,file:new File([await png(c)],file.name.replace(/\.[^.]+$/,"")+"-효과.png",{type:"image/png"})};
+  }finally{worker?.terminate();URL.revokeObjectURL(url);}
+}
 function thumbnails(image:HTMLImageElement):Record<string,string>{
   const w=240,h=144,c=makeCanvas(w,h),ctx=c.getContext("2d")!,ratio=Math.max(w/image.naturalWidth,h/image.naturalHeight),dw=image.naturalWidth*ratio,dh=image.naturalHeight*ratio;
   ctx.drawImage(image,(w-dw)/2,(h-dh)/2,dw,dh);const raw=ctx.getImageData(0,0,w,h).data,output:Record<string,string>={};
   for(const p of effectPresets){const pixels=renderEffectPixels(raw,w,h,[newEffect(p.id,p.id)],500);const out=makeCanvas(w,h);paint(out,{width:w,height:h,rgba:pixels});output[p.id]=out.toDataURL("image/png");}
   return output;
 }
-export default function EffectStudio({source,onClose,onApply}:Props){
+export default function EffectStudio({source,onApply,onStepsChange,onApplying,applyDescription}:Props){
   const initial=useMemo(()=>normalizeEffects(source.steps),[source.steps]);
   const [steps,setSteps]=useState<EffectStep[]>(initial),[activeId,setActiveId]=useState(initial.at(-1)?.id??""),[family,setFamily]=useState<"all"|"print"|"color"|"digital">("all");
   const [image,setImage]=useState<HTMLImageElement|null>(null),[base,setBase]=useState<Raster|null>(null),[result,setResult]=useState<Raster|null>(null),[thumbs,setThumbs]=useState<Record<string,string>>({});
@@ -39,6 +51,8 @@ export default function EffectStudio({source,onClose,onApply}:Props){
   const stage=useRef<HTMLDivElement>(null),preview=useRef<HTMLCanvasElement>(null),fullWorker=useRef<Worker|null>(null),alive=useRef(true);
   const active=steps.find(s=>s.id===activeId),controls=active?effectControls(active.kind):null;
   const enabled=activeEffects(steps).length;
+  useLayoutEffect(()=>{onStepsChange(steps);},[steps,onStepsChange]);
+  useEffect(()=>{onApplying(applying);},[applying,onApplying]);
   useEffect(()=>{
     alive.current=true;const img=new Image();img.crossOrigin="anonymous";img.src=source.url;
     img.decode().then(()=>{if(!alive.current)return;setImage(img);const b=raster(img,1300);setBase(b);setResult(b);setStatus("효과를 선택하세요");try{setThumbs(thumbnails(img));}catch{}}).catch(()=>{if(alive.current){setError("사진을 읽지 못했습니다. 원본을 다시 불러와 주세요.");setStatus("사진 읽기 실패");}});
@@ -78,12 +92,7 @@ export default function EffectStudio({source,onClose,onApply}:Props){
   const ratio=base?base.width/base.height:1,fit=Math.max(1,Math.min(stageSize.w/(view==="compare"?2:1)-(view==="compare"?10:0),stageSize.h*ratio,base?.width??1)),width=fit*zoom/100,height=width/ratio;
   const slider=(label:string,value:number,min:number,max:number,onChange:(v:number)=>void,unit?:string)=><div className="fx-number"><span>{label}</span><NumberScrub label={label} value={value} min={min} max={max} onChange={onChange} unit={unit}/></div>;
   const tile=(original:boolean)=><div key={original?"original":"effect"} className="fx-tile" style={{width,height}}>{original?<img src={source.url} alt="원본 사진" draggable={false}/>:<canvas ref={preview} aria-label="효과 미리보기 이미지"/>}{view==="compare"&&<span className="fx-preview-label">{original?"원본":"효과 적용"}</span>}</div>;
-  return <ImageEditorModal className="effect-studio" label="이미지 효과 작업실" onClose={onClose} applying={applying}>
-    <header className="fx-header">
-      <button className="button secondary" disabled={applying} onClick={onClose}><X size={16}/> 취소</button>
-      <div className="fx-heading"><WandSparkles size={19}/><h1>이미지 효과</h1></div>
-      <button className="button primary" disabled={!image||applying||pending||!!error} onClick={apply}>{applying?<LoaderCircle className="spin" size={16}/>:<Check size={16}/>} {applying?"적용 중…":"효과 적용"}</button>
-    </header>
+  return <div className="effect-studio image-editor-pane">
     <div className="fx-body">
       <main className="fx-workspace">
         <div className="fx-viewbar">
@@ -121,8 +130,8 @@ export default function EffectStudio({source,onClose,onApply}:Props){
           <div className="fx-filters">{([["all","전체"],["print","인쇄"],["color","색감"],["digital","디지털"]] as const).map(([v,label])=><button key={v} aria-pressed={family===v} onClick={()=>setFamily(v)}>{label}</button>)}</div>
           <div className="fx-preset-grid">{effectPresets.filter(p=>family==="all"||family===p.family).map(p=><button className="fx-preset" key={p.id} disabled={!image||steps.length>=MAX_EFFECTS||applying} onClick={()=>append(p.id)} aria-label={p.label+" 추가"}><div className="fx-swatch">{thumbs[p.id]?<img src={thumbs[p.id]} alt="" draggable={false}/>:<WandSparkles size={18}/>}<span><Plus size={13}/></span></div><strong>{p.label}</strong></button>)}</div>
         </div>
-        <div className="fx-inspector-footer">{error&&<p className="fx-error" role="alert">{error}</p>}<span>{enabled}개 효과 활성 · 원본 투명도 유지</span><button className="button primary full" disabled={!image||applying||pending||!!error} onClick={apply}><Check size={16}/> 편집기에 적용</button></div>
+        <div className="fx-inspector-footer">{error&&<p className="fx-error" role="alert">{error}</p>}<span>{applyDescription} · {enabled}개 효과 활성</span><button className="button primary full" disabled={!image||applying||pending||!!error} onClick={apply}><Check size={16}/> {applying?"적용 중…":"편집기에 적용"}</button></div>
       </aside>
     </div>
-  </ImageEditorModal>;
+  </div>;
 }

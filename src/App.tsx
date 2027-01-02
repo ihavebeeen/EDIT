@@ -89,8 +89,9 @@ import PrivateCloudPanel from "./components/PrivateCloudPanel";
 import { downloadPrivatePack, unpackPrivateRepositoryArchive, localPrivatePackReady, PRIVATE_PACK_INFO } from "./lib/privateCloud";
 import { loadPenpotTemplate, importPenpotTemplates, savePersonalTemplate } from "./lib/penpotTemplates";
 import TextInspector from "./components/TextInspector";
-import CutoutStudio, { type CutoutSource, type CutoutPair } from "./components/CutoutStudio";
-import EffectStudio, {type EffectSource} from "./components/EffectStudio";
+import type {CutoutPair} from "./components/CutoutStudio";
+import type {EffectSource,EffectCommit} from "./components/EffectStudio";
+import ImageEditStudio,{type ImageEditTab} from "./components/ImageEditStudio";
 import {activeEffects,normalizeEffects,presetFor,type EffectStep,type PhotoEffectState} from "./lib/imageEffects";
 import { rangeStyle } from "./lib/richText";
 import { resolvedFieldStyle, fieldNames } from "./lib/textStyle";
@@ -127,7 +128,7 @@ const layerLabel = (l: FloatingElement, draft: Draft) =>
 type LeftTab = "slides" | "layers" | "media";
 type MobilePane = "canvas" | LeftTab | "properties";
 type EffectTarget={draftId:string;slideId:string;kind:"layer"|"photo";id?:string;assetId:string;sourceAssetId:string;source:EffectSource};
-type CutoutTarget = {canTrimPair?:boolean;photoGeometry?:{x:number;y:number;width:number;height:number};draftId:string;slideId:string;slideNumber:number;source?:CutoutSource;replace?:{kind:"layer"|"photo";id?:string;assetId:string;sourceAssetId?:string}};
+type CutoutTarget = {canTrimPair?:boolean;photoGeometry?:{x:number;y:number;width:number;height:number};draftId:string;slideId:string;slideNumber:number;initialTab:ImageEditTab;source?:EffectSource;replace?:{kind:"layer"|"photo";id?:string;assetId:string;sourceAssetId?:string}};
 type RightTab = "design" | "edit";
 type ExportFile = { blob: Blob; name: string; url: string; count:number; width:number; height:number };
 const isAppleTouch = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -1128,16 +1129,8 @@ export default function App() {
     if(!blob)throw Error("효과 원본 사진이 없습니다.");
     return URL.createObjectURL(blob);
   }
-  async function openEffects(){
-    const target=currentEffectImage(),current=draftRef.current,slideId=slide?.id;if(!target||!current||!slideId)return;
-    const sourceId=target.metadata?.sourceAssetId??target.assetId;
-    try{
-      const url=await effectSourceUrl(sourceId);
-      if(draftRef.current?.id!==current.id){if(url.startsWith("blob:")&&!Object.values(urlsRef.current).includes(url))URL.revokeObjectURL(url);return;}
-      if(!urlsRef.current[sourceId])changeUrls({...urlsRef.current,[sourceId]:url});
-      end();setEffectTarget({draftId:current.id,slideId,kind:target.kind,id:target.id,assetId:target.assetId,sourceAssetId:sourceId,source:{url,name:current.media.find(m=>m.id===sourceId)?.name??current.media.find(m=>m.id===target.assetId)?.name??"사진",steps:normalizeEffects(target.metadata?.steps)}});
-    }catch(e){toast(e instanceof Error?e.message:"효과 원본을 불러오지 못했습니다.");}
-  }
+  function closeImageEditor(){setCutoutTarget(null);setEffectTarget(null);}
+  async function openEffects(){await openImageEditor("effects");}
   function applyEffectState(d:Draft,target:{slideId:string;kind:"layer"|"photo";id?:string;assetId:string},assetId:string,effect?:PhotoEffectState):Draft{
     return {...d,slides:d.slides.map(s=>s.id!==target.slideId?s:target.kind==="photo"?{...s,photo:{...s.photo,assetId,photoEffects:effect}}:{...s,floating:s.floating.map(l=>l.id===target.id&&isImageLayer(l)?{...l,assetId,photoEffects:effect}:l)})};
   }
@@ -1153,7 +1146,7 @@ export default function App() {
     if(activeEffects(normalized).length&&!media)throw Error("효과 이미지 생성에 실패했습니다.");
     if(media&&file)changeUrls({...urlsRef.current,[media.id]:URL.createObjectURL(file)});
     end();mutate(d=>applyEffectState(media?cmd.addMedia(d,[media]):d,target,media?.id??target.sourceAssetId,effect));
-    setEffectTarget(null);selectFrameElement(target.slideId,target.kind==="photo"?{kind:"photo"}:{kind:"layer",id:target.id!});toast(effect?"이미지 효과를 적용했습니다. 원본은 유지됩니다.":"이미지 효과를 제거했습니다.");
+    closeImageEditor();selectFrameElement(target.slideId,target.kind==="photo"?{kind:"photo"}:{kind:"layer",id:target.id!});toast(effect?"이미지 효과를 적용했습니다. 원본은 유지됩니다.":"이미지 효과를 제거했습니다.");
   }
   async function clearImageEffects(){
     const target=currentEffectImage(),current=draftRef.current,slideId=slide?.id;
@@ -1166,24 +1159,29 @@ export default function App() {
     }catch(e){toast(e instanceof Error?e.message:"효과를 제거하지 못했습니다.");}
   }
   function effectsControl(state?:PhotoEffectState){
-    const effects=normalizeEffects(state?.steps);return <><div className="fx-inline"><button type="button" className="button secondary full" onClick={()=>void openEffects()}><Sparkles size={15}/> {effects.length?"효과 편집":"효과 추가"}</button>{state&&<button type="button" className="button secondary fx-clear" title="모든 이미지 효과 제거" aria-label="모든 이미지 효과 제거" onClick={()=>void clearImageEffects()}><RotateCcw size={14}/></button>}</div>{effects.length>0&&<div className="fx-current-label" title={effects.map(e=>presetFor(e.kind).label).join(" → ")}>{effects.map(e=>presetFor(e.kind).label+(e.enabled?"":" (끔)")).join(" · ")}</div>}</>;
+    const effects=normalizeEffects(state?.steps);return <><div className="fx-inline"><button type="button" className="button secondary full" onClick={()=>void openEffects()}><Sparkles size={15}/> 이미지 편집</button>{state&&<button type="button" className="button secondary fx-clear" title="모든 이미지 효과 제거" aria-label="모든 이미지 효과 제거" onClick={()=>void clearImageEffects()}><RotateCcw size={14}/></button>}</div>{effects.length>0&&<div className="fx-current-label" title={effects.map(e=>presetFor(e.kind).label).join(" → ")}>{effects.map(e=>presetFor(e.kind).label+(e.enabled?"":" (끔)")).join(" · ")}</div>}</>;
   }
-  function openCutout(media?:Media) {
+  async function openImageEditor(initialTab:ImageEditTab="effects",media?:Media){
     if(!draft||!slide)return;
+    const current=draftRef.current;if(!current)return;const slideId=slide.id;
     const selectedImage=selectedLayer&&isImageLayer(selectedLayer)?selectedLayer:undefined;
     const assetId=media?.id??selectedImage?.assetId??(selection?.kind==="photo"?slide.photo.assetId:undefined);
-    const rawId=!media?(selectedImage?.photoEffects?.sourceAssetId??(selection?.kind==="photo"?slide.photo.photoEffects?.sourceAssetId:undefined)):undefined;
-    const rawPath=rawId?presetPhotoPath(rawId):undefined;
-    const sourceId=rawId&&(urls[rawId]||rawPath)?rawId:assetId;
-    const selectedMedia=media??draft.media.find(m=>m.id===sourceId);
-    const path=sourceId?presetPhotoPath(sourceId):undefined;
-    const url=sourceId?(urls[sourceId]??(path?import.meta.env.BASE_URL+path:undefined)):undefined;
-    const replace=!media&&assetId&&url?(selectedImage&&!selectedImage.locked&&!selectedImage.hidden?{kind:"layer" as const,id:selectedImage.id,assetId,sourceAssetId:sourceId??undefined}:selection?.kind==="photo"?{kind:"photo" as const,assetId,sourceAssetId:sourceId??undefined}:undefined):undefined;
+    const metadata=media?undefined:selectedImage?.photoEffects??(selection?.kind==="photo"?slide.photo.photoEffects:undefined);
+    const sourceId=metadata?.sourceAssetId??assetId;
+    const selectedMedia=media??draft.media.find(m=>m.id===sourceId)??draft.media.find(m=>m.id===assetId);
+    const replace=!media&&assetId&&sourceId?(selectedImage&&!selectedImage.locked&&!selectedImage.hidden?{kind:"layer" as const,id:selectedImage.id,assetId,sourceAssetId:sourceId}:selection?.kind==="photo"?{kind:"photo" as const,id:undefined,assetId,sourceAssetId:sourceId}:undefined):undefined;
     const crop=selectedImage?.crop??legacyCrop;
     const canTrimPair=!!(replace?.kind==="layer"&&selectedImage&&!selectedImage.sourceRegion&&!selectedImage.mask&&!selectedImage.frame&&!selectedImage.flipX&&!selectedImage.flipY&&selectedImage.rotation===0&&crop.zoom===1&&crop.fit==="contain");
-    const root=findFrame(slide.id)?.querySelector<HTMLElement>(".interactive.slide-canvas"),slot=root?.querySelector<HTMLElement>('[data-element="photo"]');
+    const root=findFrame(slideId)?.querySelector<HTMLElement>(".interactive.slide-canvas"),slot=root?.querySelector<HTMLElement>('[data-element="photo"]');
     const photoGeometry=root&&slot?(()=>{const r=root.getBoundingClientRect(),p=slot.getBoundingClientRect(),k=1080/r.width;return {x:(p.left-r.left)*k,y:(p.top-r.top)*k,width:p.width*k,height:p.height*k};})():undefined;
-    end();setCutoutTarget({canTrimPair,photoGeometry,draftId:draft.id,slideId:slide.id,slideNumber:index+1,source:url?{url,name:selectedMedia?.name??selectedImage?.name??assetId??"사진"}:undefined,replace});
+    try{
+      const url=sourceId?await effectSourceUrl(sourceId):undefined;
+      if(draftRef.current?.id!==current.id){if(url?.startsWith("blob:")&&!Object.values(urlsRef.current).includes(url))URL.revokeObjectURL(url);return;}
+      if(url&&sourceId&&!urlsRef.current[sourceId])changeUrls({...urlsRef.current,[sourceId]:url});
+      const source:EffectSource|undefined=url?{url,name:selectedMedia?.name??selectedImage?.name??"사진",steps:normalizeEffects(metadata?.steps)}:undefined;
+      end();setCutoutTarget({initialTab,canTrimPair,photoGeometry,draftId:current.id,slideId,slideNumber:index+1,source,replace});
+      setEffectTarget(replace&&source&&sourceId?{draftId:current.id,slideId,kind:replace.kind,id:replace.id,assetId:replace.assetId,sourceAssetId:sourceId,source}:null);
+    }catch(e){toast(e instanceof Error?e.message:"사진을 열지 못했습니다.");}
   }
   function restoreOriginal(){
     if(!slide)return;
@@ -1194,41 +1192,58 @@ export default function App() {
     }
     toast("원본 사진을 복원했습니다.");
   }
-  async function addCutout(file:File,mode:"replace"|"new"="new",editEffects=false) {
+  async function persistEffectPhoto(raw:File,commit?:EffectCommit){
+    const {imageDimensions}=await import("./lib/imageDimensions");
+    const persist=async(file:File)=>{const media:Media={id:uid(),name:file.name,type:file.type||"image/png",...await imageDimensions(file)};await db.saveBlob(media.id,file);return {media,file};};
+    const steps=normalizeEffects(commit?.steps);
+    if(activeEffects(steps).length&&!commit?.file)throw Error("효과 이미지 생성에 실패했습니다.");
+    const original=await persist(raw),output=commit?.file&&activeEffects(steps).length?await persist(commit.file):original;
+    const records=output===original?[original]:[original,output];
+    return {media:output.media,records,photoEffects:steps.length?{sourceAssetId:original.media.id,steps}:undefined};
+  }
+  async function saveStudioOriginal(steps:EffectStep[],file:File|undefined,source:EffectSource,newSource?:File){
+    const target=cutoutTarget,current=draftRef.current;if(!target||!current||current.id!==target.draftId)throw Error("초안이 변경되었습니다.");
+    if(!newSource&&effectTarget&&source.url===effectTarget.source.url){await saveImageEffects(steps,file);return;}
+    let raw=newSource;
+    if(!raw){const response=await fetch(source.url);if(!response.ok)throw Error("원본 사진을 읽지 못했습니다.");const blob=await response.blob();raw=new File([blob],source.name,{type:blob.type});}
+    const prepared=await persistEffectPhoto(raw,{steps,file});
+    if(draftRef.current?.id!==target.draftId||!draftRef.current.slides.some(s=>s.id===target.slideId))throw Error("원래 슬라이드가 변경되었습니다.");
+    const m=prepared.media,ratio=Math.min(1,560/m.width,700/m.height),width=Math.max(20,Math.round(m.width*ratio)),height=Math.max(20,Math.round(m.height*ratio)),id=uid();
+    changeUrls({...urlsRef.current,...Object.fromEntries(prepared.records.map(e=>[e.media.id,URL.createObjectURL(e.file)]))});
+    end();mutate(d=>cmd.addFloatingElement(cmd.addMedia(d,prepared.records.map(e=>e.media)),target.slideId,{id,kind:"image",assetId:m.id,photoEffects:prepared.photoEffects,name:source.name,x:Math.round((1080-width)/2),y:Math.round((d.height-height)/2),width,height,rotation:0,opacity:1,lockAspect:true,crop:{x:50,y:50,zoom:1,fit:"contain"}}));
+    closeImageEditor();selectFrameElement(target.slideId,{kind:"layer",id});setMobilePane("properties");toast("이미지를 새 레이어로 추가했습니다.");
+  }
+  async function addCutout(file:File,mode:"replace"|"new"="new",commit?:EffectCommit) {
     const target=cutoutTarget;
     if(!target)throw Error("누끼 작업 화면을 다시 열어 주세요.");
     const current=draftRef.current;
     if(!current||current.id!==target.draftId||!current.slides.some(s=>s.id===target.slideId))throw Error("원래 슬라이드가 변경되었습니다.");
-    const {imageDimensions}=await import("./lib/imageDimensions");
-    const size=await imageDimensions(file),media:Media={id:uid(),name:file.name,type:"image/png",...size};
-    await db.saveBlob(media.id,file);
+    const prepared=await persistEffectPhoto(file,commit),media=prepared.media,photoEffects=prepared.photoEffects,records=prepared.records;
     if(draftRef.current?.id!==target.draftId||!draftRef.current.slides.some(s=>s.id===target.slideId))throw Error("원래 슬라이드가 변경되었습니다.");
     const layerId=uid(),ratio=Math.min(560/media.width,700/media.height,1),w=Math.max(20,Math.round(media.width*ratio)),h=Math.max(20,Math.round(media.height*ratio));
-    changeUrls({...urlsRef.current,[media.id]:URL.createObjectURL(file)});
+    changeUrls({...urlsRef.current,...Object.fromEntries(records.map(e=>[e.media.id,URL.createObjectURL(e.file)]))});
     end();
     const replace=mode==="replace"?target.replace:undefined;
     if(replace){
       const page=draftRef.current.slides.find(s=>s.id===target.slideId)!;
       const original=replace.kind==="layer"?page.floating.find(l=>l.id===replace.id&&isImageLayer(l)):page.photo;
       if(!original||!("assetId" in original)||original.assetId!==replace.assetId)throw Error("원본 사진이 변경되었습니다.");
-      mutate(d=>{const withMedia=cmd.addMedia(d,[media]);return {...withMedia,slides:withMedia.slides.map(s=>s.id!==target.slideId?s:replace.kind==="photo"?{...s,photo:{...s.photo,assetId:media.id,photoEffects:undefined,originalAssetId:s.photo.originalAssetId??replace.sourceAssetId??replace.assetId}}:{...s,floating:s.floating.map(l=>isImageLayer(l)&&l.id===replace.id?{...l,assetId:media.id,photoEffects:undefined,originalAssetId:l.originalAssetId??replace.sourceAssetId??replace.assetId,originalFrame:l.originalAssetId?l.originalFrame:l.frame,originalMask:l.originalAssetId?l.originalMask:l.mask,frame:l.frame?{...l.frame,cutout:true}:undefined,mask:undefined}:l)})};});
-      setCutoutTarget(null);selectFrameElement(target.slideId,replace.kind==="layer"?{kind:"layer",id:replace.id!}:{kind:"photo"});if(editEffects)setEffectTarget({draftId:current.id,slideId:target.slideId,kind:replace.kind,id:replace.id,assetId:media.id,sourceAssetId:media.id,source:{url:urlsRef.current[media.id],name:media.name,steps:[]}});toast("원본을 보존하고 누끼를 적용했습니다.");return;
+      mutate(d=>{const withMedia=cmd.addMedia(d,records.map(e=>e.media));return {...withMedia,slides:withMedia.slides.map(s=>s.id!==target.slideId?s:replace.kind==="photo"?{...s,photo:{...s.photo,assetId:media.id,photoEffects,originalAssetId:s.photo.originalAssetId??replace.sourceAssetId??replace.assetId}}:{...s,floating:s.floating.map(l=>isImageLayer(l)&&l.id===replace.id?{...l,assetId:media.id,photoEffects,originalAssetId:l.originalAssetId??replace.sourceAssetId??replace.assetId,originalFrame:l.originalAssetId?l.originalFrame:l.frame,originalMask:l.originalAssetId?l.originalMask:l.mask,frame:l.frame?{...l.frame,cutout:true}:undefined,mask:undefined}:l)})};});
+      closeImageEditor();selectFrameElement(target.slideId,replace.kind==="layer"?{kind:"layer",id:replace.id!}:{kind:"photo"});toast("원본을 보존하고 누끼를 적용했습니다.");return;
     }
-    mutate(d=>cmd.addFloatingElement(cmd.addMedia(d,[media]),target.slideId,{
-      kind:"image",id:layerId,assetId:media.id,name:"누끼 · "+file.name.replace(/\.png$/i,""),
+    mutate(d=>cmd.addFloatingElement(cmd.addMedia(d,records.map(e=>e.media)),target.slideId,{
+      kind:"image",id:layerId,assetId:media.id,photoEffects,name:"누끼 · "+file.name.replace(/\.png$/i,""),
       x:Math.round((1080-w)/2),y:Math.round((d.height-h)/2),width:w,height:h,rotation:0,opacity:1,lockAspect:true,crop:{x:50,y:50,zoom:1,fit:"contain"}
     }));
-    setCutoutTarget(null);selectFrameElement(target.slideId,{kind:"layer",id:layerId});setMobilePane("properties");if(editEffects)setEffectTarget({draftId:current.id,slideId:target.slideId,kind:"layer",id:layerId,assetId:media.id,sourceAssetId:media.id,source:{url:urlsRef.current[media.id],name:media.name,steps:[]}});toast("누끼 이미지를 새 레이어로 추가했습니다.");
+    closeImageEditor();selectFrameElement(target.slideId,{kind:"layer",id:layerId});setMobilePane("properties");toast("누끼 이미지를 새 레이어로 추가했습니다.");
   }
-  async function addCutoutPair(pair:CutoutPair,editEffects=false){
+  async function addCutoutPair(pair:CutoutPair,foregroundCommit?:EffectCommit,backgroundCommit?:EffectCommit){
     const target=cutoutTarget;if(!target)throw Error("누끼 작업 화면을 다시 열어 주세요.");
     const current=draftRef.current,slideId=target.slideId;
     if(!current||current.id!==target.draftId||!current.slides.some(s=>s.id===slideId))throw Error("원래 슬라이드가 변경되었습니다.");
-    const {imageDimensions}=await import("./lib/imageDimensions");
-    const persist=async(file:File)=>{const media:Media={id:uid(),name:file.name,type:"image/png",...await imageDimensions(file)};await db.saveBlob(media.id,file);return {media,file};};
     const replace=pair.replace?target.replace:undefined;
-    const [bg,fg,original]=await Promise.all([persist(pair.background),persist(pair.foreground),...(replace?[]:[persist(pair.original)])]);
-    const entries=[bg,fg,...(original?[original]:[])],live=draftRef.current,sourcePage=live?.slides.find(s=>s.id===slideId);
+    const [bg,fg,original]=await Promise.all([persistEffectPhoto(pair.background,backgroundCommit),persistEffectPhoto(pair.foreground,foregroundCommit),...(replace?[]:[persistEffectPhoto(pair.original)])]);
+    const entries=[...bg.records,...fg.records,...(original?.records??[])],live=draftRef.current,sourcePage=live?.slides.find(s=>s.id===slideId);
     if(!sourcePage||live?.id!==current.id)throw Error("원래 슬라이드가 변경되었습니다.");
     const sourceLayer=replace?.kind==="layer"?sourcePage.floating.find((l):l is ImageLayer=>isImageLayer(l)&&l.id===replace.id):undefined;
     if(replace&&(replace.kind==="layer"?sourceLayer?.assetId:sourcePage.photo.assetId)!==replace.assetId)throw Error("원본 사진이 변경되었습니다.");
@@ -1237,8 +1252,8 @@ export default function App() {
     const mediaW=bg.media.width,mediaH=bg.media.height,ratio=Math.min(1,760/mediaW,Math.min(current.height*.72,900)/mediaH);
     const bw=mediaW*ratio,bh=mediaH*ratio;
     const base:ImageLayer=sourceLayer??(replace?.kind==="photo"?{id:backgroundId,kind:"image",assetId:bg.media.id,...target.photoGeometry!,rotation:0,opacity:1,flipX:sourcePage.photo.flipX,flipY:sourcePage.photo.flipY,crop:{fit:"cover",x:sourcePage.photo.x,y:sourcePage.photo.y,zoom:sourcePage.photo.zoom}}:{id:backgroundId,kind:"image",assetId:bg.media.id,x:(1080-bw)/2,y:(current.height-bh)/2,width:bw,height:bh,rotation:0,opacity:1,lockAspect:true,crop:{fit:"contain",x:50,y:50,zoom:1}});
-    const background:ImageLayer={...base,photoEffects:undefined,assetId:bg.media.id,name:"복원 배경 · "+name,originalAssetId:base.originalAssetId??replace?.sourceAssetId??replace?.assetId??original?.media.id};
-    const foreground:ImageLayer={...base,photoEffects:undefined,id:foregroundId,assetId:fg.media.id,name:"인물 · "+name,groupId:undefined,groupName:undefined,opinionRole:undefined,locked:false,hidden:false,originalAssetId:undefined,originalFrame:undefined,originalMask:undefined,lockAspect:true,
+    const background:ImageLayer={...base,photoEffects:bg.photoEffects,assetId:bg.media.id,name:"복원 배경 · "+name,originalAssetId:base.originalAssetId??replace?.sourceAssetId??replace?.assetId??original?.media.id};
+    const foreground:ImageLayer={...base,photoEffects:fg.photoEffects,id:foregroundId,assetId:fg.media.id,name:"인물 · "+name,groupId:undefined,groupName:undefined,opinionRole:undefined,locked:false,hidden:false,originalAssetId:undefined,originalFrame:undefined,originalMask:undefined,lockAspect:true,
       frame:base.frame&&!base.frame.cutout?{...base.frame,background:"transparent",borderColor:"transparent"}:undefined};
     // Trim regular contained images to a tight subject box. For cropped/rotated
     // frames we keep the full transparent plane to preserve exact alignment.
@@ -1250,8 +1265,8 @@ export default function App() {
       foreground.crop={fit:"contain",x:50,y:50,zoom:1};
     }
     changeUrls({...urlsRef.current,...Object.fromEntries(entries.map(e=>[e.media.id,URL.createObjectURL(e.file)]))});
-    end();mutate(d=>{const next=cmd.addMedia(d,entries.map(e=>e.media));return {...next,slides:next.slides.map(s=>s.id!==slideId?s:sourceLayer?{...s,floating:s.floating.flatMap(l=>l.id===sourceLayer.id?[background,foreground]:[l])}:replace?.kind==="photo"?{...s,photo:{...s.photo,assetId:bg.media.id,photoEffects:undefined,originalAssetId:s.photo.originalAssetId??replace.sourceAssetId??replace.assetId},floating:[foreground,...s.floating]}:{...s,floating:[...s.floating,background,foreground]})};});
-    setCutoutTarget(null);selectFrameElement(slideId,{kind:"layer",id:foregroundId});setMobilePane("properties");if(editEffects)setEffectTarget({draftId:current.id,slideId,kind:"layer",id:foregroundId,assetId:fg.media.id,sourceAssetId:fg.media.id,source:{url:urlsRef.current[fg.media.id],name:fg.media.name,steps:[]}});toast("인물과 복원 배경을 분리했습니다. 각각 이동하고 편집할 수 있습니다.");
+    end();mutate(d=>{const next=cmd.addMedia(d,entries.map(e=>e.media));return {...next,slides:next.slides.map(s=>s.id!==slideId?s:sourceLayer?{...s,floating:s.floating.flatMap(l=>l.id===sourceLayer.id?[background,foreground]:[l])}:replace?.kind==="photo"?{...s,photo:{...s.photo,assetId:bg.media.id,photoEffects:bg.photoEffects,originalAssetId:s.photo.originalAssetId??replace.sourceAssetId??replace.assetId},floating:[foreground,...s.floating]}:{...s,floating:[...s.floating,background,foreground]})};});
+    closeImageEditor();selectFrameElement(slideId,{kind:"layer",id:foregroundId});setMobilePane("properties");toast("인물과 복원 배경을 분리했습니다. 각각 이동하고 편집할 수 있습니다.");
   }
   function moveLayerTo(id:string,position:number) {
     if(slide)mutate(d=>cmd.moveFloatingElementTo(d,slide.id,id,position));
@@ -1691,7 +1706,7 @@ export default function App() {
                   <IconButton title="레이어 복사" disabled={!selectedLayer} onClick={()=>copySelectedLayer()}><Copy size={16}/></IconButton>
                   <IconButton title="레이어 붙여넣기" disabled={!hasCopiedLayer} onClick={()=>void pasteCopiedLayer()}><Clipboard size={16}/></IconButton>
                   <IconButton title="미디어에서 추가" onClick={()=>openLeft("media")}><ImageIcon size={16}/></IconButton>
-                  <IconButton title="누끼 작업실 열기" onClick={()=>openCutout()}><Scissors size={16}/></IconButton>
+                  <IconButton title="이미지 편집 열기" onClick={()=>void openEffects()}><Sparkles size={16}/></IconButton>
                   <IconButton title="선택 레이어 편집" disabled={!selection} onClick={()=>{setRightTab("edit");setMobilePane("properties");}}><PanelRight size={16}/></IconButton>
                 </div>
                 {selectedLayer&&multiLayers.length<2&&<div className="mobile-layer-order">{layerOrderControls(selectedLayer)}</div>}
@@ -2036,7 +2051,7 @@ export default function App() {
             <div className="workspace-toolbar-right">
               <div className="workspace-tool-group" aria-label="요소 편집">
               <IconButton title={seamless?"프레임 간격 표시":"심리스 연결 보기"} active={seamless} onClick={()=>{setViewMode("strip");setSeamless(v=>!v);}}><Rows3 size={18}/></IconButton>
-              <button type="button" className="button secondary cutout-entry" title="이미지 누끼 작업실" onClick={()=>openCutout()}><Scissors size={17}/><span>누끼 · 복원</span></button>
+              <button type="button" className="button secondary cutout-entry" title="이미지 편집 작업실" onClick={()=>void openEffects()}><Sparkles size={17}/><span>이미지 편집</span></button>
               </div>
               <div className="workspace-tool-group" aria-label="페이지 도구">
               <IconButton title="템플릿 선택" onClick={()=>openTemplateGallery("all",!!defaultThemeRef(draft))}><LayoutTemplate size={19}/></IconButton>
@@ -2186,8 +2201,8 @@ export default function App() {
                         <button className="icon-button" aria-label="회전 초기화" title="회전 초기화" onClick={()=>layerChange(selectedLayer.id,{rotation:0})}><RotateCcw size={15}/></button>
                       </div>
                     </Section></div>
-                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&!selectedLayer.locked&&!selectedLayer.hidden&&<Section title="이미지 효과">{effectsControl(selectedLayer.photoEffects)}</Section>}
-                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="이미지 도구"><button className="button secondary full inspector-cutout" onClick={()=>openCutout()}><Scissors size={16}/> 이미지 누끼 작업실 열기</button>{selectedLayer.originalAssetId&&<button className="button secondary full" onClick={restoreOriginal}><RotateCcw size={14}/> 원본 사진 복원</button>}<button aria-pressed={cropLayer?.id===selectedLayer.id&&cropLayer.slideId===slide.id} className="button secondary full" onClick={()=>setCropLayer(v=>v?.slideId===slide.id&&v.id===selectedLayer.id?null:{slideId:slide.id,id:selectedLayer.id})}>{cropLayer?.id===selectedLayer.id?"크롭 편집 완료":"캔버스에서 크롭 편집"}</button></Section>}
+                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&!selectedLayer.locked&&!selectedLayer.hidden&&<Section title="이미지 편집">{effectsControl(selectedLayer.photoEffects)}</Section>}
+                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="이미지 도구">{selectedLayer.originalAssetId&&<button className="button secondary full" onClick={restoreOriginal}><RotateCcw size={14}/> 원본 사진 복원</button>}<button aria-pressed={cropLayer?.id===selectedLayer.id&&cropLayer.slideId===slide.id} className="button secondary full" onClick={()=>setCropLayer(v=>v?.slideId===slide.id&&v.id===selectedLayer.id?null:{slideId:slide.id,id:selectedLayer.id})}>{cropLayer?.id===selectedLayer.id?"크롭 편집 완료":"캔버스에서 크롭 편집"}</button></Section>}
                     {selectedLayer.kind === "text" ? <>
                       <TextInspector title="텍스트" value={layerType!.value} range={layerType!.range} mixed={layerType!.mixed} begin={begin} end={end} box extras={<>
                         <div className="inspector-property-row auto-fit-row">
@@ -2357,8 +2372,8 @@ export default function App() {
                   <button className="button secondary full" onClick={()=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,null))}>자동 박스 크기 복원</button>
                   <p className="layer-control-note">빈 값이면 템플릿이 크기를 자동 조절합니다. 높이를 줄이면 문구가 잘릴 수 있습니다.</p>
                 </Section>}
-                {rightTab==="edit"&&selection?.kind==="photo"&&slide.photo.assetId&&<Section title="이미지 효과">{effectsControl(slide.photo.photoEffects)}</Section>}
-                {rightTab==="edit"&&selection?.kind==="photo"&&slide.photo.assetId&&<Section title="사진 도구"><button className="button secondary full" onClick={()=>openCutout()}><Scissors size={16}/> 누끼 작업실 열기</button>{slide.photo.originalAssetId&&<button className="button secondary full" onClick={restoreOriginal}>원본 사진 복원</button>}</Section>}
+                {rightTab==="edit"&&selection?.kind==="photo"&&slide.photo.assetId&&<Section title="이미지 편집">{effectsControl(slide.photo.photoEffects)}</Section>}
+                {rightTab==="edit"&&selection?.kind==="photo"&&slide.photo.assetId&&slide.photo.originalAssetId&&<Section title="사진 도구">{slide.photo.originalAssetId&&<button className="button secondary full" onClick={restoreOriginal}>원본 사진 복원</button>}</Section>}
                 <Section title="배치 프리셋">
                   <LayoutPicker
                     value={slide.layout}
@@ -2551,8 +2566,7 @@ export default function App() {
           </button>
         ))}
       </nav>
-      {effectTarget&&<EffectStudio key={effectTarget.assetId} source={effectTarget.source} onClose={()=>setEffectTarget(null)} onApply={saveImageEffects}/>}
-      {cutoutTarget&&<CutoutStudio source={cutoutTarget.source} canReplace={!!cutoutTarget.replace} slideNumber={cutoutTarget.slideNumber} onClose={()=>setCutoutTarget(null)} onApply={addCutout} canTrimPair={cutoutTarget.canTrimPair} onApplyPair={addCutoutPair}/>}
+      {cutoutTarget&&<ImageEditStudio source={cutoutTarget.source} initialTab={cutoutTarget.initialTab} canReplace={!!cutoutTarget.replace} canTrimPair={cutoutTarget.canTrimPair} onClose={closeImageEditor} onApplyOriginal={saveStudioOriginal} onApplyCutout={addCutout} onApplyPair={addCutoutPair}/>}
       {exportFile && <Modal title="파일 준비 완료" onClose={() => setExportFile(null)}>
         <div className="export-result-info"><strong>{exportFile.name}</strong><span>{exportFile.count}장 · {exportFile.width} × {exportFile.height} px · {(exportFile.blob.size/1048576).toFixed(2)} MB</span></div>
         {exportFile.name.endsWith(".png") && <div className="export-preview-surface"><img className="export-preview" src={exportFile.url} alt="내보낸 슬라이드 미리보기" /></div>}

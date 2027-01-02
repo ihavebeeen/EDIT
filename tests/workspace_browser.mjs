@@ -49,10 +49,10 @@ try{
   await visible(left.locator(".media-subtabs"));
   await left.locator(".navigator-tabs").getByRole("button",{name:"구성",exact:true}).click();
   await visible(left.locator(".left-layers"));
-  await toolbar.getByTitle("이미지 누끼 작업실",{exact:true}).click();
-  await visible(page.getByRole("dialog",{name:"이미지 누끼 작업실"}));
+  await toolbar.getByTitle("이미지 편집 작업실",{exact:true}).click();
+  await visible(page.getByRole("dialog",{name:"이미지 편집"}));
   await page.keyboard.press("Escape");
-  await page.getByRole("dialog",{name:"이미지 누끼 작업실"}).waitFor({state:"detached",timeout:10000});
+  await page.getByRole("dialog",{name:"이미지 편집"}).waitFor({state:"detached",timeout:10000});
   for(const [w,h] of [[1440,900],[1190,800],[1100,780],[951,800],[768,900],[513,740],[375,812],[320,680]])await checkWidth(w,h);
   await page.setViewportSize({width:513,height:740});
   const nav=page.locator(".mobile-navigation");

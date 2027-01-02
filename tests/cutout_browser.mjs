@@ -11,9 +11,9 @@ mkdirSync("browser-qa",{recursive:true});
 try {
   await page.goto("http://127.0.0.1:4173/",{waitUntil:"domcontentloaded"});
   await page.locator(".workspace-toolbar").waitFor({timeout:60000});
-  await page.getByTitle("이미지 누끼 작업실",{exact:true}).click();
-  const studio=page.getByRole("dialog",{name:"이미지 누끼 작업실"});
-  await studio.waitFor();
+  await page.getByTitle("이미지 편집 작업실",{exact:true}).click();
+  const studio=page.getByRole("dialog",{name:"이미지 편집"});
+  await studio.waitFor();await studio.getByRole("tab",{name:"누끼",exact:true}).click();
   await studio.locator('input[type=file]').setInputFiles("public/presets/opinion-v1/station.jpg");
   await page.waitForFunction(()=>document.querySelector(".cutout-model-status")?.textContent?.includes("사진에서 남길 대상을 클릭하세요."),{},{timeout:300000});
   const image=studio.locator(".cutout-image"),bounds=await image.boundingBox();

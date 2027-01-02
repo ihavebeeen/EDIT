@@ -1,0 +1,39 @@
+.image-edit-studio{display:flex;flex-direction:column;background:var(--panel,#fff);color:var(--ink,#26332b);font:13px var(--font,system-ui)}
+.image-edit-header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);min-height:52px;padding:7px 14px;border-bottom:1px solid var(--line,#dce1d9);gap:8px;align-items:center;flex:none}
+.image-edit-header h1{font-size:16px;margin:0;font-weight:700;white-space:nowrap}
+.image-edit-header>.button:first-child{justify-self:start}.image-edit-header>.button:last-child{justify-self:end}
+.image-edit-header .button{min-height:33px;font-size:12px;white-space:nowrap}
+.image-edit-tools{min-height:42px;padding:4px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line,#dce1d9);flex:none}
+.image-edit-tabs{display:flex;align-self:stretch;align-items:center;gap:2px;min-width:0;background:#f1f3f0;border-radius:6px;padding:2px}
+.image-edit-tabs button{display:flex;align-items:center;gap:5px;white-space:nowrap;min-height:29px;font-size:12px;padding:4px 10px;border-radius:4px;background:transparent;color:#56645a}
+.image-edit-tabs button[aria-selected=true]{background:#fff;color:#2f543d;font-weight:650;box-shadow:0 1px 3px #18271b21}
+.image-edit-tabs button:disabled{opacity:.55}
+.image-edit-tabs button i{width:6px;height:6px;background:#4b9462;border-radius:50%;flex:none}
+.image-edit-scope{display:flex;align-items:center;gap:6px;font-size:11px;white-space:nowrap;color:#667168;min-width:0}
+.image-edit-scope select{height:29px;background:#f1f3f0;border:1px solid #dbe0d9;border-radius:4px;padding:3px 5px;color:#26352b;min-width:90px;max-width:150px;font-size:12px}
+.image-edit-filename{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#718075;min-width:0;text-align:right}
+.image-edit-workarea,.image-edit-panel{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.image-editor-pane{flex:1;min-height:0;min-width:0;overflow:hidden}
+.image-edit-panel[hidden],.image-editor-pane[hidden],.image-editor-pane [hidden]{display:none!important}
+.image-edit-empty,.image-edit-loading{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;gap:10px;padding:16px;background:#eaece6;color:#465e4d;text-align:center}
+.image-edit-empty .cutout-upload{min-height:clamp(120px,34vh,260px)}
+.image-edit-loading{flex-direction:column}
+.image-edit-notice{padding:7px 12px;color:#a23d35;font-size:12px;background:#fff4f2;flex:none}
+.cutout-background-subject{display:flex;justify-content:space-between;align-items:center;gap:5px;padding:8px;border:1px solid #dce1d9;border-radius:6px;background:#f4f6f2;font-size:12px}.cutout-background-subject>.button{font-size:11px;padding:4px 7px;min-height:26px}
+.image-edit-studio .cutout-bottom:has(>.button:only-child){display:flex;flex-direction:column}
+.image-edit-studio .cutout-viewbar{padding:5px 10px}
+@media(max-width:820px){
+ .image-edit-header{padding:5px 8px;min-height:43px;gap:4px}.image-edit-header h1{font-size:14px}.image-edit-header .button{min-height:30px;padding:5px 7px;font-size:11px}
+ .image-edit-tools{padding:4px 6px;gap:4px;min-height:39px}.image-edit-tabs button{font-size:11px;padding:4px 7px;gap:4px}.image-edit-scope span{display:none}
+ .image-edit-filename{max-width:27%}.image-edit-scope select{min-width:80px;max-width:120px;font-size:11px}
+}
+@media(max-width:390px){
+ .image-edit-tools{flex-wrap:wrap}.image-edit-tabs{width:100%;justify-content:space-between}.image-edit-tabs button{flex:1;justify-content:center}.image-edit-scope{flex:1;width:100%;justify-content:flex-end}.image-edit-scope span{display:block}.image-edit-scope select{max-width:none;min-width:102px}
+ .image-edit-filename{max-width:100%;text-align:left}.image-edit-studio .cutout-viewbar{padding:4px 5px}
+}
+@media(max-height:560px) and (orientation:landscape){
+ .image-edit-header{min-height:39px;padding-block:3px}.image-edit-tools{min-height:34px;padding-block:1px}
+ .image-edit-studio .cutout-viewbar{padding:3px 6px}
+}
+
+.image-edit-header h1 small{font-size:11px;font-weight:450;color:#657b69}
