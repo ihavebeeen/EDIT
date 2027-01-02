@@ -112,18 +112,11 @@ export function LayoutPicker({
   onChange: (v: Layout) => void;
 }) {
   return (
-    <div className="layout-options">
-      {layouts.map((l) => (
-        <button
-          key={l}
-          className={"layout-option" + (l === value ? " chosen" : "")}
-          onClick={() => onChange(l)}
-          title={l}
-        >
-          <LayoutIcon layout={l} />
-          <span>{layoutNames[l]}</span>
-        </button>
-      ))}
-    </div>
+    <label className="layout-select-row">
+      <span className="layout-select-preview" aria-hidden="true"><LayoutIcon layout={value}/></span>
+      <select aria-label="배치 프리셋" value={value} onChange={e=>onChange(e.target.value as Layout)}>
+        {layouts.map(l=><option key={l} value={l}>{layoutNames[l]}</option>)}
+      </select>
+    </label>
   );
 }

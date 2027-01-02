@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { mkdirSync } from "node:fs";
+mkdirSync("browser-qa",{recursive:true});
+const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+const page=await browser.newPage({viewport:{width:1440,height:900}});
+const errors=[];page.on("pageerror",e=>errors.push(e.message));
+const right=page.locator(".right-panel"),dock=page.locator(".workspace-tool-dock"),left=page.locator(".left-panel");
+const screenshot=async(name)=>{await page.screenshot({path:"browser-qa/inspector-"+name+".png"});};
+const check=async(label,maxHeight=32)=>{
+ const result=await right.evaluate(el=>{
+   const scroll=el.querySelector(".inspector-scroll");
+   const rr=scroll.getBoundingClientRect();
+   const controls=[...scroll.querySelectorAll("button,input,select,textarea")].filter(e=>e.getBoundingClientRect().width>0);
+   const overflow=controls.filter(e=>{const r=e.getBoundingClientRect();return r.right>rr.right+1||r.left<rr.left-1;}).map(e=>e.getAttribute("aria-label")||e.title||e.textContent);
+   const heights=[...scroll.querySelectorAll(".compact-align-row .icon-button,.inspector-layer-toolbar .icon-button,.inspector-section .button")].filter(e=>e.getBoundingClientRect().width>0).map(e=>({label:e.getAttribute("aria-label")||e.title||e.textContent,height:e.getBoundingClientRect().height}));
+   return {overflow,heights,scrollWidth:scroll.scrollWidth,clientWidth:scroll.clientWidth};
+ });
+ console.log(label,JSON.stringify(result));
+ assert.deepEqual(result.overflow,[],JSON.stringify(result));
+ assert(result.scrollWidth<=result.clientWidth+1,label+" horizontal overflow");
+ assert(result.heights.every(v=>v.height<=maxHeight),JSON.stringify(result.heights.filter(v=>v.height>maxHeight)));
+};
+try{
+ await page.goto("http://127.0.0.1:4173/",{waitUntil:"domcontentloaded"});
+ await right.getByLabel("배치 프리셋",{exact:true}).waitFor();
+ const preset=right.getByLabel("배치 프리셋",{exact:true});
+ assert.equal(await preset.locator("option").count(),11);
+ await check("slide");await screenshot("01-slide");
+ const initial=await preset.inputValue();await preset.selectOption("quote");assert.equal(await preset.inputValue(),"quote");await preset.selectOption(initial);
+ await dock.getByRole("button",{name:"자유 텍스트 추가",exact:true}).click();
+ await right.getByLabel("빠른 글꼴",{exact:true}).waitFor();
+ await right.getByLabel("빠른 글꼴",{exact:true}).selectOption("serif");
+ await right.getByLabel("글자 크기",{exact:true}).fill("36");
+ await right.getByLabel("박스 너비",{exact:true}).fill("520");
+ const align=right.getByRole("button",{name:"캔버스 가로 중앙 정렬",exact:true});await align.click();
+ await check("text");await screenshot("02-text");
+ const rich=right.getByLabel("자유 텍스트 문구",{exact:true});await rich.scrollIntoViewIfNeeded();
+ await screenshot("03-text-detail");
+ await right.getByRole("button",{name:"잠금",exact:true}).click();assert(await right.getByLabel("박스 너비",{exact:true}).isDisabled());
+ await right.getByRole("button",{name:"잠금 해제",exact:true}).click();assert(await right.getByLabel("박스 너비",{exact:true}).isEnabled());
+ await dock.getByRole("button",{name:"사진 프레임 추가",exact:true}).click();
+ await right.getByRole("heading",{name:"이미지 편집",exact:true}).waitFor();
+ await check("photo");await screenshot("04-photo");
+ await right.getByLabel("크롭 X 값",{exact:true}).fill("45");
+ assert.equal(await right.getByLabel("크롭 X 값",{exact:true}).inputValue(),"45");
+ await dock.getByRole("button",{name:"도형 추가",exact:true}).click();
+ await left.locator(".shape-preset").first().click();
+ await right.getByLabel("도형 문구",{exact:true}).waitFor();
+ await check("shape");await screenshot("05-shape");
+ await right.getByLabel("도형 문구",{exact:true}).fill("TEST");
+ // Responsive panel, then selected text in mobile property drawer.
+ await page.setViewportSize({width:1190,height:800});await check("narrow-desktop");
+ await page.setViewportSize({width:951,height:800});await check("minimum-desktop");
+ await page.setViewportSize({width:513,height:740});
+ const nav=page.locator(".mobile-navigation");
+ await nav.getByRole("button",{name:"레이어",exact:true}).click();
+ await left.locator(".layer-list .layer-row").filter({hasText:"텍스트"}).first().click();
+ await nav.getByRole("button",{name:"속성",exact:true}).click();
+ await right.getByLabel("빠른 글꼴",{exact:true}).waitFor();
+ await check("mobile",36);await screenshot("06-mobile");
+ await page.setViewportSize({width:375,height:812});await check("small-mobile",36);await screenshot("07-small-mobile");
+ assert.deepEqual(errors,[]);
+ console.log("Compact inspector controls, all inspector types, interactions and responsive panel passed.");
+}catch(e){console.log("PAGE ERRORS",errors);await screenshot("failure");throw e;}finally{await browser.close();}
