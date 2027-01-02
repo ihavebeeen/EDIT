@@ -2201,8 +2201,8 @@ export default function App() {
                         <button className="icon-button" aria-label="회전 초기화" title="회전 초기화" onClick={()=>layerChange(selectedLayer.id,{rotation:0})}><RotateCcw size={15}/></button>
                       </div>
                     </Section></div>
-                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&!selectedLayer.locked&&!selectedLayer.hidden&&<Section title="이미지 편집">{effectsControl(selectedLayer.photoEffects)}</Section>}
-                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="이미지 도구">{selectedLayer.originalAssetId&&<button className="button secondary full" onClick={restoreOriginal}><RotateCcw size={14}/> 원본 사진 복원</button>}<button aria-pressed={cropLayer?.id===selectedLayer.id&&cropLayer.slideId===slide.id} className="button secondary full" onClick={()=>setCropLayer(v=>v?.slideId===slide.id&&v.id===selectedLayer.id?null:{slideId:slide.id,id:selectedLayer.id})}>{cropLayer?.id===selectedLayer.id?"크롭 편집 완료":"캔버스에서 크롭 편집"}</button></Section>}
+                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&!selectedLayer.locked&&!selectedLayer.hidden&&<Section title="이미지 효과 · 분리">{effectsControl(selectedLayer.photoEffects)}</Section>}
+                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="원본 · 크롭">{selectedLayer.originalAssetId&&<button className="button secondary full" onClick={restoreOriginal}><RotateCcw size={14}/> 원본 사진 복원</button>}<button aria-pressed={cropLayer?.id===selectedLayer.id&&cropLayer.slideId===slide.id} className="button secondary full" onClick={()=>setCropLayer(v=>v?.slideId===slide.id&&v.id===selectedLayer.id?null:{slideId:slide.id,id:selectedLayer.id})}>{cropLayer?.id===selectedLayer.id?"크롭 편집 완료":"캔버스에서 크롭 편집"}</button></Section>}
                     {selectedLayer.kind === "text" ? <>
                       <TextInspector title="텍스트" value={layerType!.value} range={layerType!.range} mixed={layerType!.mixed} begin={begin} end={end} box extras={<>
                         <div className="inspector-property-row auto-fit-row">
@@ -2229,7 +2229,7 @@ export default function App() {
                         }
                       />
                     ) : (
-                      <Section title="이미지 편집">
+                      <Section title="사진 속성">
                         <label className="button secondary full template-photo-replace"><Upload size={16}/> {selectedLayer.assetId ? "사진 바꾸기" : "사진 넣기"}
                           <input type="file" accept="image/png,image/webp,image/jpeg,image/avif,image/heic,image/heif" onChange={e=>{
                             const file=e.target.files?.[0];e.target.value="";
@@ -2372,7 +2372,7 @@ export default function App() {
                   <button className="button secondary full" onClick={()=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,null))}>자동 박스 크기 복원</button>
                   <p className="layer-control-note">빈 값이면 템플릿이 크기를 자동 조절합니다. 높이를 줄이면 문구가 잘릴 수 있습니다.</p>
                 </Section>}
-                {rightTab==="edit"&&selection?.kind==="photo"&&slide.photo.assetId&&<Section title="이미지 편집">{effectsControl(slide.photo.photoEffects)}</Section>}
+                {rightTab==="edit"&&selection?.kind==="photo"&&slide.photo.assetId&&<Section title="이미지 효과 · 분리">{effectsControl(slide.photo.photoEffects)}</Section>}
                 {rightTab==="edit"&&selection?.kind==="photo"&&slide.photo.assetId&&slide.photo.originalAssetId&&<Section title="사진 도구">{slide.photo.originalAssetId&&<button className="button secondary full" onClick={restoreOriginal}>원본 사진 복원</button>}</Section>}
                 <Section title="배치 프리셋">
                   <LayoutPicker

@@ -32,7 +32,7 @@ try {
     return false;
   },{},{timeout:20000});
   await page.screenshot({path:"browser-qa/02-alpha.png"});
-  await studio.getByRole("button",{name:/번 슬라이드에 추가/}).click();
+  await studio.getByRole("button",{name:/슬라이드에 새 레이어 추가/}).click();
   await studio.waitFor({state:"detached",timeout:30000});
   await page.locator(".selected-inspector-head").waitFor();
   assert((await page.locator(".selected-inspector-head").innerText()).includes("누끼"));
