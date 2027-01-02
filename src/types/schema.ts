@@ -1,3 +1,4 @@
+import type {PhotoEffectState} from "../lib/imageEffects";
 export const layouts = [
   "cover",
   "text-only",
@@ -18,6 +19,8 @@ export type Point = { x: number; y: number };
 export type Photo = {
   assetId: string | null;
   originalAssetId?: string;
+  /** Rendered effect PNG uses assetId; editable settings point to the untouched source. */
+  photoEffects?: PhotoEffectState;
   x: number;
   y: number;
   zoom: number;
@@ -111,6 +114,8 @@ export type ImageLayer = LayerGeometry & {
   assetId: string;
   /** Source retained after cutout replacement. */
   originalAssetId?: string;
+  /** Rendered effect PNG uses assetId; editable settings point to the untouched source. */
+  photoEffects?: PhotoEffectState;
   crop?: Crop;
   /** An empty assetId is a native, replaceable photo frame. */
   frame?: { background: string; borderColor: string; borderWidth: number; radius: number; cutout?: boolean };

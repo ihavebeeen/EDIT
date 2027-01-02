@@ -167,7 +167,8 @@ export async function loadUrls(d: Draft) {
   for (const s of d.slides) {
     if (s.photo.assetId) ids.add(s.photo.assetId);
     if (s.photo.originalAssetId) ids.add(s.photo.originalAssetId);
-    for (const l of s.floating) if (isImageLayer(l)) { if(l.assetId) ids.add(l.assetId); if(l.originalAssetId) ids.add(l.originalAssetId); }
+    if(s.photo.photoEffects?.sourceAssetId)ids.add(s.photo.photoEffects.sourceAssetId);
+    for (const l of s.floating) if (isImageLayer(l)) { if(l.assetId) ids.add(l.assetId); if(l.originalAssetId) ids.add(l.originalAssetId); if(l.photoEffects?.sourceAssetId)ids.add(l.photoEffects.sourceAssetId); }
   }
   const entries = await Promise.all(
     [...ids].filter(id=>id&&!id.startsWith("template-slot-")).map(async (id) => {
