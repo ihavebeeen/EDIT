@@ -1,4 +1,6 @@
 import { type ReactNode } from "react";
+import { CornerDownRight, Square, Crop, MoveHorizontal, MoveVertical, ZoomIn, Type } from "lucide-react";
+import NumberScrub from "./NumberScrub";
 import { layouts, type Layout } from "../types/schema";
 export const layoutNames: Record<Layout, string> = {
   cover: "표지",
@@ -43,47 +45,12 @@ export function Range({
   begin?: () => void;
   end?: () => void;
 }) {
-  return (
-    <div className="range-control">
-      <div className="range-label">
-        <label>{label}</label>
-        <div className="number-field">
-          <input
-            aria-label={label + " 값"}
-            type="number"
-            value={Math.round(value*100)/100}
-            min={min}
-            max={max}
-            step={step}
-            onFocus={begin}
-            onBlur={end}
-            onChange={(e) => {
-              if (e.target.value !== "") {
-                const n = Number(e.target.value);
-                if (Number.isFinite(n))
-                  onChange(Math.max(min, Math.min(max, n)));
-              }
-            }}
-          />
-          {unit && <span>{unit}</span>}
-        </div>
-      </div>
-      <input
-        aria-label={label}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onPointerDown={begin}
-        onPointerUp={end}
-        onPointerCancel={end}
-        onKeyDown={begin}
-        onKeyUp={end}
-        onChange={(e) => onChange(Number(e.target.value))}
-      />
-    </div>
-  );
+  const Icon=label.includes("곡률")?CornerDownRight:label.includes("테두리")||label.includes("두께")?Square:label==="크롭 X"||label==="X 위치"?MoveHorizontal:label==="크롭 Y"||label==="Y 위치"?MoveVertical:label.includes("확대")?ZoomIn:label.includes("글자 크기")||label.endsWith("크기")?Type:label.includes("크롭")?Crop:undefined;
+  return <div className="range-control scrub-property-row">
+    <span className="scrub-label">{label}</span>
+    <NumberScrub label={label+" 값"} value={value} min={min} max={max} step={step} scrubStep={step<1?Math.min(step,.01):step} unit={unit}
+      prefix={Icon?<Icon size={13}/>:undefined} onChange={onChange} begin={begin} end={end}/>
+  </div>;
 }
 export function Section({
   title,

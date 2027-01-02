@@ -39,6 +39,8 @@ export type LayerGeometry = {
   height: number;
   rotation: number;
   opacity: number;
+  flipX?: boolean;
+  flipY?: boolean;
   locked?: boolean;
   hidden?: boolean;
   lockAspect?: boolean;
@@ -105,8 +107,6 @@ export type ImageLayer = LayerGeometry & {
   kind?: "image";
   assetId: string;
   crop?: Crop;
-  flipX?: boolean;
-  flipY?: boolean;
   /** An empty assetId is a native, replaceable photo frame. */
   frame?: { background: string; borderColor: string; borderWidth: number; radius: number; cutout?: boolean };
   /** Crop to a particular photo in a bundled image without exposing its surrounding art. */

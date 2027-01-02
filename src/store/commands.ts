@@ -33,6 +33,7 @@ import { fitShape, shapeDefaults } from "../lib/shapeGeometry";
 import { formatRange, rebaseMarks } from "../lib/richText";
 import { reflowOpinionSlide, opinionPhoto, pauseOpinionLayout, replaceOpinionPhoto, hasOpinionSlots } from "../lib/opinionLayout";
 const rounded = (n: number) => Math.round(n);
+const roundedAngle = (n:number) => Math.round(n*100)/100;
 const change = (d: Draft, id: string, fn: (s: Slide) => Slide): Draft => ({
   ...d,
   slides: d.slides.map((s) => (s.id === id ? fn(s) : s)),
@@ -149,7 +150,7 @@ const normalize = (l: FloatingElement): FloatingElement => {
     y: rounded(l.y),
     width: Math.max(20, rounded(l.width)),
     height: Math.max(20, rounded(l.height)),
-    rotation: rounded(l.rotation),
+    rotation: roundedAngle(l.rotation),
     opacity: Math.max(0, Math.min(1, l.opacity)),
   };
   if (geometry.kind === "shape") return fitShape(geometry);
@@ -184,7 +185,7 @@ export const updateFloatingElement = (
   const { crop, flipX, flipY, frame, mask, sourceRegion, ...geometryPatch } = patch;
   return change(d, id, (s) => {
     const target=s.floating.find(l=>l.id===layerId);
-    const manual=target&&!target.locked&&!target.hidden&&(["x","y","width","height","rotation"] as const).some(k=>geometryPatch[k]!==undefined&&rounded(geometryPatch[k]!)!==target[k]);
+    const manual=target&&!target.locked&&!target.hidden&&(["x","y","width","height","rotation"] as const).some(k=>geometryPatch[k]!==undefined&&(k==="rotation"?roundedAngle(geometryPatch[k]!):rounded(geometryPatch[k]!))!==target[k]);
     return {
     ...(manual?pauseOpinionLayout(s,target):s),
     floating: s.floating.map((l) => {
@@ -203,7 +204,7 @@ export const updateFloatingElement = (
       }
       let updated = normalize(isImageLayer(l)
         ? { ...l, ...next, crop: crop ?? l.crop, flipX: flipX ?? l.flipX, flipY: flipY ?? l.flipY, frame: frame ?? l.frame, ...(mask===undefined?{}:{mask:mask??undefined}), ...(sourceRegion===undefined?{}:{sourceRegion:sourceRegion??undefined}) }
-        : { ...l, ...next });
+        : { ...l, ...next, ...(flipX===undefined?{}:{flipX}), ...(flipY===undefined?{}:{flipY}) });
       if (l.lockAspect && (next.width !== undefined || next.height !== undefined)) {
         const ratio = l.width / l.height;
         const w = Math.max(updated.width, updated.height * ratio);
