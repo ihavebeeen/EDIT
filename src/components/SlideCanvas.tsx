@@ -31,6 +31,8 @@ import { Move, ImagePlus } from "lucide-react";
 
 export type CanvasHandlers = {
   select: (s: Selection) => void;
+  pickLayer?: (id:string,extend:boolean)=>string[];
+  moveLayers?: (patches:{id:string;x:number;y:number}[])=>void;
   begin: () => void;
   end: () => void;
   field: (field: Field, text: string) => void;
@@ -50,6 +52,7 @@ type Props = {
   interactive?: boolean;
   guides?: boolean;
   selection?: Selection;
+  selectedLayerIds?: string[];
   handlers?: CanvasHandlers;
 };
 type Guide = { axis: "x" | "y"; pos: number };
@@ -348,6 +351,7 @@ function SlideCanvas({
   interactive = false,
   guides = false,
   selection = null,
+  selectedLayerIds,
   handlers,
 }: Props) {
   const root = useRef<HTMLDivElement>(null);
@@ -494,7 +498,14 @@ function SlideCanvas({
   }
   function moveLayer(e: ReactPointerEvent, l: FloatingElement) {
     if (!handlers || l.locked || l.hidden) return;
-    handlers.select({ kind: "layer", id: l.id });
+    if(e.button!==0)return;
+    const ids=handlers.pickLayer?handlers.pickLayer(l.id,e.shiftKey):(handlers.select({kind:"layer",id:l.id}),[l.id]);
+    if(e.shiftKey){e.preventDefault();e.stopPropagation();return;}
+    const group=slide.floating.filter(layer=>ids.includes(layer.id)&&!layer.locked&&!layer.hidden);
+    if(group.length>1&&handlers.moveLayers){
+      drag(e,(dx,dy)=>handlers.moveLayers?.(group.map(layer=>({id:layer.id,x:layer.x+dx,y:layer.y+dy}))));
+      return;
+    }
     const el = root.current!.querySelector('[data-element="' + l.id + '"]')!,
       b = getBounds(el),
       t = targets(l.id);
@@ -714,7 +725,7 @@ function SlideCanvas({
           data-element={l.id}
           className={
             "floating-layer" + (l.locked ? " layer-locked" : "") +
-            (isSelected("layer", l.id) ? " element-selected" : "")
+            (isSelected("layer", l.id) && !(selectedLayerIds&&selectedLayerIds.length>1) ? " element-selected" : selectedLayerIds?.includes(l.id)&&selectedLayerIds.length>1?" layer-multiselected":"")
           }
           style={{
             left: l.x,
@@ -727,7 +738,7 @@ function SlideCanvas({
           onDoubleClick={interactive&&l.kind!=="shape"&&l.kind!=="text"&&l.frame&&!l.locked ? e=>{e.stopPropagation();handlers?.replacePhotoFrame?.(l.id);} : undefined}
         >
           {l.kind === "text" ? (
-            <MemoFreeText layer={l} interactive={interactive} selected={isSelected("layer", l.id)} handlers={handlers} />
+            <MemoFreeText layer={l} interactive={interactive} selected={isSelected("layer", l.id)&&!(selectedLayerIds&&selectedLayerIds.length>1)} handlers={handlers} />
           ) : l.kind === "shape" ? (
             <ShapeGraphic
               width={l.width}
@@ -750,12 +761,12 @@ function SlideCanvas({
 
             </div>
           )}
-          {isSelected("layer",l.id)&&!l.locked&&l.kind!=="shape"&&l.kind!=="text"&&l.frame&&
+          {isSelected("layer",l.id)&&!(selectedLayerIds&&selectedLayerIds.length>1)&&!l.locked&&l.kind!=="shape"&&l.kind!=="text"&&l.frame&&
             <button type="button" className="frame-photo-action" onPointerDown={e=>e.stopPropagation()}
               onClick={e=>{e.stopPropagation();handlers?.replacePhotoFrame?.(l.id);}}>
               <ImagePlus size={32}/>{l.assetId?"사진 바꾸기":"사진 넣기"}
             </button>}
-          {isSelected("layer", l.id) && !l.locked && (
+          {isSelected("layer", l.id) && !(selectedLayerIds&&selectedLayerIds.length>1) && !l.locked && (
             <>
               <div className="rotate-stem" />
               <button

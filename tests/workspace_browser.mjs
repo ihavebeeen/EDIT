@@ -27,7 +27,7 @@ try{
   await visible(left.locator(".left-slides"));await visible(left.locator(".left-layers"));await visible(right);
   await page.screenshot({path:"browser-qa/01-desktop.png"});
   // Core workflow: add a text layer, add a frame, select the text from left, update the right.
-  await toolbar.getByRole("button",{name:"자유 텍스트 추가",exact:true}).click();
+  await page.locator(".workspace-tool-dock").getByRole("button",{name:"자유 텍스트 추가",exact:true}).click();
   const newTextName=await rows.first().getAttribute("title");
   await left.getByRole("button",{name:"사진 프레임 추가",exact:true}).click();
   assert((await rows.first().innerText()).includes("프레임"));

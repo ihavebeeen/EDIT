@@ -51,7 +51,7 @@ export function Range({
           <input
             aria-label={label + " 값"}
             type="number"
-            value={value}
+            value={Math.round(value*100)/100}
             min={min}
             max={max}
             step={step}
