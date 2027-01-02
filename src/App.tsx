@@ -62,7 +62,6 @@ import type {
   ShapeKind,
   SlideStyle,
   Field,
-  FontFamily,
   FloatingElement, AlignTarget, TextRange, TextMarkPatch,
 } from "./types/schema";
 import { blankSlide, newDraft, uid, legacyCrop, isImageLayer } from "./types/schema";
@@ -89,9 +88,10 @@ import { loadPenpotTemplate, importPenpotTemplates } from "./lib/penpotTemplates
 import TextInspector from "./components/TextInspector";
 import CutoutStudio, { type CutoutSource } from "./components/CutoutStudio";
 import RichTextInspector from "./components/RichTextInspector";
-import { resolvedFieldStyle, fieldNames, fontInfo, fontOptions } from "./lib/textStyle";
+import { resolvedFieldStyle, fieldNames } from "./lib/textStyle";
 import ShapeInspector from "./components/ShapeInspector";
 import NumberScrub from "./components/NumberScrub";
+import ColorField from "./components/ColorField";
 import { shapeNames } from "./lib/shapeGeometry";
 import {
   ASSET_DRAG_TYPE,
@@ -2028,17 +2028,13 @@ export default function App() {
                     </Section>
                     {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="이미지 도구"><button className="button secondary full inspector-cutout" onClick={()=>openCutout()}><Scissors size={16}/> 이미지 누끼 작업실 열기</button></Section>}
                     {selectedLayer.kind === "text" ? <>
-                      <TextInspector title="텍스트" value={selectedLayer.textStyle} begin={begin} end={end} box hidePrimary primary={<div className="quick-type-controls"><label className="shape-direction-label">글꼴<select aria-label="빠른 글꼴" value={selectedLayer.textStyle.fontFamily??"sans"} onChange={e=>{
-                        const fontFamily=e.target.value as FontFamily,weights=fontInfo[fontFamily].weights;
-                        mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontFamily,...(weights?{fontWeight:weights.reduce((best,w)=>Math.abs(w-selectedLayer.textStyle.fontWeight)<Math.abs(best-selectedLayer.textStyle.fontWeight)?w:best)}:{})}));
-                      }}>{fontOptions.map(id=><option value={id} key={id}>{fontInfo[id].name}</option>)}</select></label>
-                      <div className="position-grid quick-text-grid">
-                        <div className="quick-size-field"><span>크기</span><NumberScrub label="글자 크기" value={selectedLayer.textStyle.fontSize} min={12} max={240} prefix={<Type size={13}/>} unit="px" begin={begin} end={end} onChange={fontSize=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontSize}))}/></div>
-                        <label>글자색<input aria-label="빠른 글자색" type="color" value={selectedLayer.textStyle.color} onPointerDown={begin} onBlur={end} onChange={e=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{color:e.target.value}))}/></label>
-                      </div>
-                      <button className="button secondary property-toggle" aria-pressed={!!selectedLayer.autoFit} onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}><span>자동 글자 맞춤</span><span className="property-toggle-state">{selectedLayer.autoFit?"켜짐":"꺼짐"}</span></button>
-                      {fitResult?.id===selectedLayer.id&&<p className="layer-control-note">실제 크기 {fitResult.size}px{fitResult.overflow?" · 박스 밖으로 넘침":""}</p>}
-                    </div>}
+                      <TextInspector title="텍스트" value={selectedLayer.textStyle} begin={begin} end={end} box extras={<>
+                        <div className="inspector-property-row auto-fit-row">
+                          <span className="inspector-property-label">자동 글자 맞춤</span>
+                          <button className="button secondary auto-fit-status" aria-pressed={!!selectedLayer.autoFit} aria-label={"자동 글자 맞춤 "+(selectedLayer.autoFit?"켜짐":"꺼짐")} onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}>{selectedLayer.autoFit?"켜짐":"꺼짐"}</button>
+                        </div>
+                        {fitResult?.id===selectedLayer.id&&<p className="layer-control-note auto-fit-detail">실제 크기 {fitResult.size}px{fitResult.overflow?" · 박스 밖으로 넘침":""}</p>}
+                      </>}
                         onStraighten={()=>mutate(d=>cmd.updateTextLayer(cmd.updateFloatingElement(d,slide.id,selectedLayer.id,{rotation:0}),slide.id,selectedLayer.id,undefined,{italic:false}))}
                         onChange={patch=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,patch))}/>
                       <RichTextInspector key={selectedLayer.id}
@@ -2084,8 +2080,8 @@ export default function App() {
                           {selectedLayer.frame.cutout ? <p className="layer-control-note">투명 PNG/WebP의 실제 외곽선을 사용합니다. 일반 JPG의 배경을 자동 제거하지는 않습니다.</p> :
                             <Range label="프레임 곡률" unit="px" value={selectedLayer.frame.radius} min={0} max={520} onChange={radius=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,radius}})} begin={begin} end={end}/>}
                           <Range label={selectedLayer.frame.cutout?"누끼 테두리":"프레임 테두리"} unit="px" value={selectedLayer.frame.borderWidth} min={0} max={60} onChange={borderWidth=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderWidth}})} begin={begin} end={end}/>
-                          {!selectedLayer.frame.cutout&&<label className="color-row"><span>프레임 배경색</span><input type="color" aria-label="프레임 배경색" value={selectedLayer.frame.background} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,background:e.target.value}})}/></label>}
-                          <label className="color-row"><span>프레임 테두리색</span><input type="color" aria-label="프레임 테두리색" value={selectedLayer.frame.borderColor} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderColor:e.target.value}})}/></label>
+                          {!selectedLayer.frame.cutout&&<ColorField label="프레임 배경색" value={selectedLayer.frame.background} begin={begin} end={end} onChange={background=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,background}})}/>}
+                          <ColorField label="프레임 테두리색" value={selectedLayer.frame.borderColor} begin={begin} end={end} onChange={borderColor=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderColor}})}/>
                         </>}
                         <Range
                           label="크롭 X"
@@ -2194,15 +2190,6 @@ export default function App() {
                     <RotateCcw size={17} />
                   </IconButton>
                 </div>
-                {selection?.kind === "field" && <RichTextInspector
-                  key={slide.id + selection.id}
-                  text={slide.content[selection.id]} label="부분 서식 문구"
-                  range={currentTextRange("field", selection.id)}
-                  onRange={range => rememberTextRange(selection,range)}
-                  onText={text => mutate(d => cmd.updateSlideContent(d,slide.id,{[selection.id]:text}))}
-                  onFormat={patch => applyRichFormat("field",selection.id,slide.content[selection.id],patch)}
-                  begin={begin} end={end}
-                />}
                 {selection?.kind === "field" && <TextInspector
                   title={fieldNames[selection.id] + " 개별 스타일"}
                   value={resolvedFieldStyle(slide, selection.id)}
@@ -2218,6 +2205,15 @@ export default function App() {
                   <button className="button secondary full" onClick={()=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,null))}>자동 박스 크기 복원</button>
                   <p className="layer-control-note">빈 값이면 템플릿이 크기를 자동 조절합니다. 높이를 줄이면 문구가 잘릴 수 있습니다.</p>
                 </Section>}
+                {selection?.kind === "field" && <RichTextInspector
+                  key={slide.id + selection.id}
+                  text={slide.content[selection.id]} label="부분 서식 문구"
+                  range={currentTextRange("field", selection.id)}
+                  onRange={range => rememberTextRange(selection,range)}
+                  onText={text => mutate(d => cmd.updateSlideContent(d,slide.id,{[selection.id]:text}))}
+                  onFormat={patch => applyRichFormat("field",selection.id,slide.content[selection.id],patch)}
+                  begin={begin} end={end}
+                />}
                 {rightTab==="edit"&&selection?.kind==="photo"&&slide.photo.assetId&&<Section title="사진 도구"><button className="button secondary full" onClick={()=>openCutout()}><Scissors size={16}/> 누끼 작업실 열기</button></Section>}
                 <Section title="배치 프리셋">
                   <LayoutPicker
@@ -2278,22 +2274,7 @@ export default function App() {
                         ["color", "텍스트"],
                       ] as const
                     ).filter(([key])=>slide.layout!=="freeform"||key==="background").map(([key, label]) => (
-                      <label className="color-row" key={key}>
-                        <span>{label}</span>
-                        <div>
-                          <input
-                            aria-label={label}
-                            type="color"
-                            value={slide.style[key]}
-                            onPointerDown={begin}
-                            onBlur={end}
-                            onChange={(e) =>
-                              styleChange({ [key]: e.target.value })
-                            }
-                          />
-                          <span>{slide.style[key].toUpperCase()}</span>
-                        </div>
-                      </label>
+                      <ColorField key={key} label={label} value={slide.style[key]} begin={begin} end={end} onChange={color=>styleChange({[key]:color})}/>
                     ))}
                   </div>
                 </Section>

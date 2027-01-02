@@ -1,5 +1,6 @@
 import type { ShapeLayer, ShapeProps } from "../types/schema";
 import { Range, Section } from "./Controls";
+import ColorField from "./ColorField";
 import { isArrow, isBubble, shapeNames } from "../lib/shapeGeometry";
 export default function ShapeInspector({
   layer,
@@ -19,7 +20,7 @@ export default function ShapeInspector({
     return <Section title={(layer.name??"SVG 디자인")+" · 속성"}>
       <div className="color-options">
         {([["fill","채우기"],["stroke",a.pattern?"패턴 색":"선 색"],["textColor","보조색"]] as const).filter(([key])=>key!=="textColor"||a.gradient||a.pattern==="plaid").map(([key,label])=>
-          <label className="color-row" key={key}><span>{label}</span><div><input type="color" aria-label={"SVG "+label} value={p[key]} onPointerDown={begin} onBlur={end} onChange={e=>onChange({[key]:e.target.value})}/><span>{p[key].toUpperCase()}</span></div></label>)}
+          <ColorField key={key} label={label} ariaLabel={"SVG "+label} value={p[key]} begin={begin} end={end} onChange={color=>onChange({[key]:color})}/>)}
       </div>
       {a.pattern&&<Range label="패턴 간격" value={a.patternSize??48} min={8} max={180} unit="px" onChange={patternSize=>art({patternSize})} begin={begin} end={end}/>}
       <Range label={a.pattern?"패턴 선 두께":"선 두께"} value={p.strokeWidth} min={0} max={40} unit="px" onChange={strokeWidth=>onChange({strokeWidth})} begin={begin} end={end}/>
@@ -63,20 +64,7 @@ export default function ShapeInspector({
             ["stroke", "테두리 색"],
           ] as const
         ).map(([key, label]) => (
-          <label className="color-row" key={key}>
-            <span>{label}</span>
-            <div>
-              <input
-                type="color"
-                aria-label={"도형 " + label}
-                value={p[key]}
-                onPointerDown={begin}
-                onBlur={end}
-                onChange={(e) => onChange({ [key]: e.target.value })}
-              />
-              <span>{p[key].toUpperCase()}</span>
-            </div>
-          </label>
+          <ColorField key={key} label={label} ariaLabel={"도형 "+label} value={p[key]} begin={begin} end={end} onChange={color=>onChange({[key]:color})}/>
         ))}
       </div>
       <Range
