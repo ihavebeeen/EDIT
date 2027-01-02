@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { TextMarkPatch, TextRange } from "../types/schema";
 import { Section } from "./Controls";
+import ColorField from "./ColorField";
 
 export default function RichTextInspector({ text, label, range, onRange, onText, onFormat, begin, end }: {
   text: string;
@@ -24,14 +25,12 @@ export default function RichTextInspector({ text, label, range, onRange, onText,
     <div className="rich-selection" aria-live="polite" title={valid ? text.slice(range.start,range.end) : undefined}>
       {valid ? <>선택: <strong>{text.slice(range.start,range.end)}</strong></> : "캔버스 또는 문구에서 글자를 선택하세요."}
     </div>
-    <div className="rich-format-row">
-      <label className="color-row"><span>선택 색상</span><input type="color" aria-label="선택 색상" value={color} onChange={e=>setColor(e.target.value)}/></label>
+    <ColorField label="선택 색상" value={color} onChange={setColor}/>
+    <label className="shape-direction-label">선택 굵기<select aria-label="선택 굵기" value={weight} onChange={e=>setWeight(Number(e.target.value))}>
+      {[300,400,500,600,700,800,900].map(n=><option key={n} value={n}>{n}</option>)}
+    </select></label>
+    <div className="rich-format-actions">
       <button className="button secondary" disabled={!valid} onClick={()=>onFormat({color})}>선택 색상 적용</button>
-    </div>
-    <div className="rich-format-row">
-      <label className="shape-direction-label">선택 굵기<select aria-label="선택 굵기" value={weight} onChange={e=>setWeight(Number(e.target.value))}>
-        {[300,400,500,600,700,800,900].map(n=><option key={n} value={n}>{n}</option>)}
-      </select></label>
       <button className="button secondary" disabled={!valid} onClick={()=>onFormat({fontWeight:weight})}>선택 굵기 적용</button>
     </div>
     <button className="button secondary rich-reset" disabled={!valid} onClick={()=>onFormat({color:null,fontWeight:null})}>선택 서식 초기화</button>
