@@ -1,10 +1,11 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
-import {ArrowLeft,ArrowUp,ArrowDown,Check,Eye,EyeOff,RotateCcw,Plus,Trash2,WandSparkles,ZoomIn,ZoomOut,LoaderCircle} from "lucide-react";
+import {X,ArrowUp,ArrowDown,Check,Eye,EyeOff,RotateCcw,Plus,Trash2,WandSparkles,ZoomIn,ZoomOut,LoaderCircle} from "lucide-react";
 import NumberScrub from "./NumberScrub";
 import ColorField from "./ColorField";
 import {activeEffects,effectControls,effectPresets,MAX_EFFECTS,newEffect,normalizeEffects,presetFor,renderEffectPixels,type EffectKind,type EffectStep} from "../lib/imageEffects";
 import {uid} from "../types/schema";
 import "./EffectStudio.css";
+import ImageEditorModal from "./ImageEditorModal";
 
 export type EffectSource={url:string;name:string;steps:EffectStep[]};
 type Props={source:EffectSource;onClose:()=>void;onApply:(steps:EffectStep[],file?:File)=>Promise<void>};
@@ -43,7 +44,7 @@ export default function EffectStudio({source,onClose,onApply}:Props){
     img.decode().then(()=>{if(!alive.current)return;setImage(img);const b=raster(img,1300);setBase(b);setResult(b);setStatus("효과를 선택하세요");try{setThumbs(thumbnails(img));}catch{}}).catch(()=>{if(alive.current){setError("사진을 읽지 못했습니다. 원본을 다시 불러와 주세요.");setStatus("사진 읽기 실패");}});
     return()=>{alive.current=false;fullWorker.current?.terminate();fullWorker.current=null;};
   },[source.url]);
-  useEffect(()=>{const el=stage.current;if(!el)return;const measure=()=>setStageSize({w:Math.max(1,el.clientWidth-36),h:Math.max(1,el.clientHeight-36)});measure();const ro=new ResizeObserver(measure);ro.observe(el);return()=>ro.disconnect();},[]);
+  useEffect(()=>{const el=stage.current;if(!el)return;const measure=()=>{const css=getComputedStyle(el);setStageSize({w:Math.max(1,el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)),h:Math.max(1,el.clientHeight-parseFloat(css.paddingTop)-parseFloat(css.paddingBottom))});};measure();const ro=new ResizeObserver(measure);ro.observe(el);return()=>ro.disconnect();},[]);
   useEffect(()=>{
     if(!base)return;
     if(!activeEffects(steps).length){setResult(base);setRenderedRevision(revision);setProcessing(false);setError("");setStatus("원본");return;}
@@ -55,7 +56,6 @@ export default function EffectStudio({source,onClose,onApply}:Props){
     return()=>{canceled=true;clearTimeout(timer);worker?.terminate();};
   },[base,steps,revision]);
   useLayoutEffect(()=>{if(result&&preview.current)paint(preview.current,result);},[result,view]);
-  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!applying&&!document.querySelector(".color-popover")){e.preventDefault();onClose();}};window.addEventListener("keydown",key);return()=>window.removeEventListener("keydown",key);},[applying,onClose]);
   function append(kind:EffectKind){if(steps.length>=MAX_EFFECTS)return;const step=newEffect(kind,uid());setSteps(s=>[...s,step]);setActiveId(step.id);setView("effect");}
   function change(patch:Partial<EffectStep>){setSteps(s=>s.map(v=>v.id===activeId?{...v,...patch}:v));}
   function remove(id:string){setSteps(s=>{const next=s.filter(v=>v.id!==id);if(activeId===id)setActiveId(next.at(-1)?.id??"");return next;});}
@@ -78,9 +78,9 @@ export default function EffectStudio({source,onClose,onApply}:Props){
   const ratio=base?base.width/base.height:1,fit=Math.max(1,Math.min(stageSize.w/(view==="compare"?2:1)-(view==="compare"?10:0),stageSize.h*ratio,base?.width??1)),width=fit*zoom/100,height=width/ratio;
   const slider=(label:string,value:number,min:number,max:number,onChange:(v:number)=>void,unit?:string)=><div className="fx-number"><span>{label}</span><NumberScrub label={label} value={value} min={min} max={max} onChange={onChange} unit={unit}/></div>;
   const tile=(original:boolean)=><div key={original?"original":"effect"} className="fx-tile" style={{width,height}}>{original?<img src={source.url} alt="원본 사진" draggable={false}/>:<canvas ref={preview} aria-label="효과 미리보기 이미지"/>}{view==="compare"&&<span className="fx-preview-label">{original?"원본":"효과 적용"}</span>}</div>;
-  return <div className="effect-studio" role="dialog" aria-modal="true" aria-label="이미지 효과 작업실">
+  return <ImageEditorModal className="effect-studio" label="이미지 효과 작업실" onClose={onClose} applying={applying}>
     <header className="fx-header">
-      <button className="button secondary" disabled={applying} onClick={onClose}><ArrowLeft size={16}/> 편집기로 돌아가기</button>
+      <button className="button secondary" disabled={applying} onClick={onClose}><X size={16}/> 취소</button>
       <div className="fx-heading"><WandSparkles size={19}/><h1>이미지 효과</h1></div>
       <button className="button primary" disabled={!image||applying||pending||!!error} onClick={apply}>{applying?<LoaderCircle className="spin" size={16}/>:<Check size={16}/>} {applying?"적용 중…":"효과 적용"}</button>
     </header>
@@ -124,5 +124,5 @@ export default function EffectStudio({source,onClose,onApply}:Props){
         <div className="fx-inspector-footer">{error&&<p className="fx-error" role="alert">{error}</p>}<span>{enabled}개 효과 활성 · 원본 투명도 유지</span><button className="button primary full" disabled={!image||applying||pending||!!error} onClick={apply}><Check size={16}/> 편집기에 적용</button></div>
       </aside>
     </div>
-  </div>;
+  </ImageEditorModal>;
 }

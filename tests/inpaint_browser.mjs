@@ -33,7 +33,11 @@ try{
  await page.waitForFunction(()=>/사진에서 남길 대상을 클릭하세요|분석하지 못했습니다|실행하지 못했습니다/.test(document.querySelector(".cutout-model-status")?.textContent||""),{},{timeout:300000});
  assert.match(await studio.locator(".cutout-model-status").innerText(),/사진에서 남길 대상을 클릭하세요/);
  const click=async(x,y)=>{const r=await stage.boundingBox();await stage.click({position:{x:r.width*x,y:r.height*y}});await page.waitForFunction(()=>/선택 영역을 확인하세요|실행하지 못했습니다/.test(document.querySelector(".cutout-model-status")?.textContent||""),{},{timeout:120000});};
- await click(.46,.53);await shot("03-subject-mask");
+ await click(.46,.53);
+ const layout=async margin=>{const v=await studio.evaluate(e=>{const r=e.getBoundingClientRect(),s=e.querySelector(".cutout-stage").getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,vw:innerWidth,vh:innerHeight,doc:document.documentElement.scrollWidth,stage:s.height,inert:document.querySelector(".editor-grid").inert,header:e.querySelector(".cutout-header").scrollWidth,cw:e.querySelector(".cutout-header").clientWidth};});assert(v.left>=margin&&v.top>=margin&&v.right<=v.vw-margin&&v.bottom<=v.vh-margin&&v.vw===v.doc&&v.stage>55&&v.inert&&v.header<=v.cw+1,JSON.stringify(v));};
+ await layout(15);await page.mouse.click(4,4);assert(await studio.isVisible());await shot("03-subject-mask");
+ for(const [width,height] of [[375,812],[320,680],[812,375]]){await page.setViewportSize({width,height});await layout(3);await shot("cutout-modal-"+width+"x"+height);}
+ await page.setViewportSize({width:1440,height:960});
  const mask=await studio.locator(".cutout-mask").evaluate(c=>{const a=c.getContext("2d").getImageData(0,0,c.width,c.height).data;return {w:c.width,h:c.height,alpha:Array.from(a).filter((_,i)=>i%4===3)}});
  const originalPng=await studio.locator(".cutout-image img").evaluate(i=>{const c=document.createElement("canvas");c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext("2d").drawImage(i,0,0);return c.toDataURL().split(",")[1];});
  writeFileSync("browser-qa/original.png",Buffer.from(originalPng,"base64"));

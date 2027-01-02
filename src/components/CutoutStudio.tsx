@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowLeft, Brush, Check, Download, Eraser, Hand, ImagePlus, LoaderCircle, Minus, Plus, RotateCcw, Scissors, Upload, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import { X, Brush, Check, Download, Eraser, Hand, ImagePlus, LoaderCircle, Minus, Plus, RotateCcw, Scissors, Upload, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import "./CutoutStudio.css";
+import ImageEditorModal from "./ImageEditorModal";
 import NumberScrub from "./NumberScrub";
 import { clipboardImages } from "../lib/assets";
 import { prepareInpaint, composeInpaint } from "../lib/inpaint";
@@ -109,10 +110,6 @@ export default function CutoutStudio({source,canReplace=false,slideNumber,onClos
   }
   useEffect(()=>{live.current=true;if(source)void loadPhoto(source.url,source.name);return()=>{live.current=false;current.current++;releaseWorker();if(fileUrl.current)URL.revokeObjectURL(fileUrl.current);};},[]);
   useEffect(()=>{
-    const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!applying){e.preventDefault();onClose();}};
-    window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey);
-  },[applying,onClose]);
-  useEffect(()=>{
     if(!mask||!loaded||!choice)return;
     if(maskView.current)drawOverlay(choice.alpha);
     const result=resultView.current;
@@ -189,9 +186,9 @@ export default function CutoutStudio({source,canReplace=false,slideNumber,onClos
   async function apply(editEffects=false){if(!canApply)return;setApplying(true);setDetail("");try{await onApply(await makeFile(editEffects),applyMode,editEffects);}catch(error){if(live.current){setDetail(error instanceof Error?error.message:"레이어를 추가하지 못했습니다.");setApplying(false);}}}
   async function download(){if(!canApply)return;try{const f=await makeFile(),url=URL.createObjectURL(f);const a=document.createElement("a");a.href=url;a.download=f.name;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),2000);}catch(error){setDetail(error instanceof Error?error.message:"저장하지 못했습니다.");}}
   const waiting=phase==="loading"||phase==="selecting";
-  return <div className="cutout-studio" role="dialog" aria-modal="true" aria-label="이미지 누끼 작업실">
+  return <ImageEditorModal className="cutout-studio" label="이미지 누끼 작업실" onClose={onClose} applying={applying}>
     <header className="cutout-header">
-      <button className="button secondary cutout-back" onClick={onClose} disabled={applying}><ArrowLeft size={17}/> 편집기로 돌아가기</button>
+      <button className="button secondary cutout-back" onClick={onClose} disabled={applying}><X size={17}/> 취소</button>
       <div className="cutout-heading"><Scissors size={20}/><h1>이미지 누끼 작업실</h1></div>
       <button className="button primary" onClick={()=>void (background?applyPair():apply())} disabled={!canApply}><Check size={17}/>{background?"인물 + 배경 추가":applying?"적용 중…":applyMode==="replace"?"선택 사진 교체":slideNumber+"번 슬라이드에 추가"}</button>
     </header>
@@ -249,5 +246,5 @@ export default function CutoutStudio({source,canReplace=false,slideNumber,onClos
       </aside>
     </div>
     <input type="file" ref={fileInput} accept="image/png,image/jpeg,image/webp,image/avif,image/gif" hidden onChange={e=>{pick(e.target.files?.[0]);e.target.value="";}}/>
-  </div>;
+  </ImageEditorModal>;
 }

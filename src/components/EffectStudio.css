@@ -1,4 +1,4 @@
-.effect-studio{position:fixed;inset:0;z-index:51;display:flex;flex-direction:column;background:#fff;color:var(--ink,#26332b);overflow:hidden;font-family:var(--font,system-ui);font-size:13px}
+.effect-studio{display:flex;flex-direction:column;background:#fff;color:var(--ink,#26332b);overflow:hidden;font-family:var(--font,system-ui);font-size:13px}
 .fx-header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;padding:8px 16px;min-height:54px;border-bottom:1px solid #dce1d9;flex-shrink:0}
 .fx-header>.button:first-child{justify-self:start}.fx-header>.button:last-child{justify-self:end}
 .fx-heading{display:flex;align-items:center;gap:7px;color:#324d3b;white-space:nowrap}.fx-heading h1{font-size:17px;margin:0}
