@@ -1,12 +1,13 @@
 // LaMa receives a square RGB patch and binary mask. Preserve the original pixels
 // everywhere outside a small, feathered repair region.
 export const INPAINT_SIZE = 512;
+export const REPAIR_ALPHA_THRESHOLD = 8;
 type Region = {x:number;y:number;side:number};
 export type InpaintInput = {region:Region; rgb:Uint8ClampedArray; mask:Uint8Array; blend:Uint8ClampedArray};
 function canvas(w:number,h:number){const c=document.createElement("canvas");c.width=w;c.height=h;return c;}
 export function prepareInpaint(image:CanvasImageSource,w:number,h:number,alpha:Uint8Array,mw:number,mh:number,padding=6):InpaintInput {
   let left=mw,top=mh,right=-1,bottom=-1;
-  for(let y=0;y<mh;y++)for(let x=0;x<mw;x++)if(alpha[y*mw+x]>32){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}
+  for(let y=0;y<mh;y++)for(let x=0;x<mw;x++)if(alpha[y*mw+x]>REPAIR_ALPHA_THRESHOLD){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}
   if(right<left)throw Error("복원할 영역이 없습니다. 피사체를 먼저 선택하세요.");
   const bw=(right-left+1)*w/mw,bh=(bottom-top+1)*h/mh;
   const side=Math.ceil(Math.min(Math.max(w,h),Math.max(Math.min(w,h)*.65,Math.max(bw,bh)*1.65,128)));
@@ -29,7 +30,7 @@ export function prepareInpaint(image:CanvasImageSource,w:number,h:number,alpha:U
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
     const ax=Math.min(mw-1,Math.max(0,Math.floor((region.x+(x+.5)/k)*mw/w)));
     const ay=Math.min(mh-1,Math.max(0,Math.floor((region.y+(y+.5)/k)*mh/h)));
-    if(alpha[ay*mw+ax]>32){selected[y*n+x]=1;count++;}
+    if(alpha[ay*mw+ax]>REPAIR_ALPHA_THRESHOLD){selected[y*n+x]=1;count++;}
   }
   if(!count||count>n*n*.93)throw Error("배경을 추정할 영역이 부족합니다. 선택 범위를 좁혀 주세요.");
   // Two-pass distance transform (Chebyshev): expand to remove edge halos and
@@ -38,7 +39,8 @@ export function prepareInpaint(image:CanvasImageSource,w:number,h:number,alpha:U
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){const i=y*n+x;let d=distance[i];if(x)d=Math.min(d,distance[i-1]+1);if(y){d=Math.min(d,distance[i-n]+1);if(x)d=Math.min(d,distance[i-n-1]+1);if(x<n-1)d=Math.min(d,distance[i-n+1]+1);}distance[i]=d;}
   for(let y=n-1;y>=0;y--)for(let x=n-1;x>=0;x--){const i=y*n+x;let d=distance[i];if(x<n-1)d=Math.min(d,distance[i+1]+1);if(y<n-1){d=Math.min(d,distance[i+n]+1);if(x)d=Math.min(d,distance[i+n-1]+1);if(x<n-1)d=Math.min(d,distance[i+n+1]+1);}distance[i]=d;}
   const mask=new Uint8Array(n*n),blend=new Uint8ClampedArray(n*n);
-  for(let i=0;i<distance.length;i++){const d=distance[i];if(d<=padding+2){mask[i]=1;blend[i]=Math.round(255*Math.min(1,(padding+3-d)/3));}}
+  let expanded=0;for(let i=0;i<distance.length;i++){const d=distance[i];if(d<=padding+2){mask[i]=1;expanded++;blend[i]=Math.round(255*Math.min(1,(padding+3-d)/3));}}
+  if(expanded>n*n*.95)throw Error("복원 여유가 너무 넓어 배경 정보가 부족합니다. 여유나 영역을 줄여 주세요.");
   return {region,rgb,mask,blend};
 }
 export function composeInpaint(image:CanvasImageSource,w:number,h:number,region:Region,rgba:Uint8ClampedArray,blend:Uint8ClampedArray){

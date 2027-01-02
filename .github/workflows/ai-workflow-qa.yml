@@ -16,7 +16,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node tests/ai_workflow_model.mjs && node tests/image_effects_model.mjs && node tests/range_style_model.mjs
+      - run: node tests/ai_workflow_model.mjs && node tests/image_effects_model.mjs && node tests/range_style_model.mjs && node tests/precision_mask_model.mjs
       - run: npm run build
       - run: npm install --no-save --package-lock=false playwright pngjs
       - run: npx playwright install --with-deps chromium
