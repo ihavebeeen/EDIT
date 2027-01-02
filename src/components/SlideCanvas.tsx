@@ -307,7 +307,7 @@ function FreeText({ layer, interactive, selected, handlers }: {
   return <div
     ref={ref}
     className={"free-text-content" + (editable ? " editing" : "")}
-    style={{ ...textCSS(layer.textStyle), opacity: layer.opacity }}
+    style={{ ...textCSS(layer.textStyle), opacity: layer.opacity, transform: layer.flipX||layer.flipY?`scale(${layer.flipX?-1:1}, ${layer.flipY?-1:1})`:undefined }}
     aria-label={editable ? "자유 텍스트 직접 편집" : undefined}
     role={editable ? "textbox" : undefined}
     contentEditable={editable ? editableMode : false}
@@ -341,7 +341,7 @@ const MemoFreeText = memo(FreeText, (a, b) => {
   return a.interactive === b.interactive && a.selected === b.selected && a.handlers === b.handlers &&
     x.id === y.id && x.text === y.text && x.marks === y.marks && x.textStyle === y.textStyle &&
     x.width === y.width && x.height === y.height && x.autoFit === y.autoFit && x.minAutoFontSize === y.minAutoFontSize &&
-    x.opacity === y.opacity && x.locked === y.locked;
+    x.opacity === y.opacity && x.locked === y.locked && x.flipX === y.flipX && x.flipY === y.flipY;
 });
 function SlideCanvas({
   slide,
@@ -740,12 +740,9 @@ function SlideCanvas({
           {l.kind === "text" ? (
             <MemoFreeText layer={l} interactive={interactive} selected={isSelected("layer", l.id)&&!(selectedLayerIds&&selectedLayerIds.length>1)} handlers={handlers} />
           ) : l.kind === "shape" ? (
-            <ShapeGraphic
-              width={l.width}
-              height={l.height}
-              props={l.shape}
-              opacity={l.opacity}
-            />
+            <div className="shape-layer-content" style={{transform:l.flipX||l.flipY?`scale(${l.flipX?-1:1}, ${l.flipY?-1:1})`:undefined}}>
+              <ShapeGraphic width={l.width} height={l.height} props={l.shape} opacity={l.opacity}/>
+            </div>
           ) : (
             <div className="layer-image-crop" style={{ opacity:l.opacity,clipPath:photoClip(l), ...photoFrameStyle(l), transform: `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` }}>
               {urls[l.assetId] ? (() => {

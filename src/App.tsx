@@ -91,6 +91,7 @@ import CutoutStudio, { type CutoutSource } from "./components/CutoutStudio";
 import RichTextInspector from "./components/RichTextInspector";
 import { resolvedFieldStyle, fieldNames, fontInfo, fontOptions } from "./lib/textStyle";
 import ShapeInspector from "./components/ShapeInspector";
+import NumberScrub from "./components/NumberScrub";
 import { shapeNames } from "./lib/shapeGeometry";
 import {
   ASSET_DRAG_TYPE,
@@ -1037,6 +1038,16 @@ export default function App() {
     if(!slide)return;
     mutate(d=>movableLayers.reduce((state,l)=>cmd.updateFloatingElement(state,slide.id,l.id,{x:l.x+dx,y:l.y+dy}),d));
   }
+  function setBulkAxis(axis:"x"|"y",value:number){
+    if(!slide)return;
+    const ids=new Set(movableLayers.map(l=>l.id));
+    mutate(d=>{
+      const group=d.slides.find(s=>s.id===slide.id)?.floating.filter(l=>ids.has(l.id)&&!l.locked&&!l.hidden)??[];
+      if(!group.length)return d;
+      const delta=value-Math.min(...group.map(l=>l[axis]));
+      return group.reduce((state,l)=>cmd.updateFloatingElement(state,slide.id,l.id,{[axis]:l[axis]+delta}),d);
+    });
+  }
   function alignBulk(axis:AlignTarget){
     if(!slide||!bulkBounds)return;
     const b=bulkBounds;
@@ -1591,7 +1602,7 @@ export default function App() {
                       <GripVertical size={14} />
                       <span>{String(i + 1).padStart(2, "0")}</span>
                     </div>
-                    <SlideThumb slide={s} height={draft.height} urls={urls} selected={s.id === slide.id} width={54} />
+                    <SlideThumb slide={s} height={draft.height} urls={urls} selected={s.id === slide.id} width={42} />
                     <div className="slide-info">
                       <strong>{layoutNames[s.layout]}</strong>
                       <span>
@@ -1658,7 +1669,7 @@ export default function App() {
                     </p>
                   ) : (
                     <>
-                    <div className="layer-stack-label"><span>맨 앞</span><span>드래그하여 순서 변경</span></div>
+                    <div className="layer-stack-label"><span>맨 앞</span></div>
                     <div className="layer-list">
                       {[...layers].reverse().map((l) => (
                         <div key={l.id} className={"layer-row-wrap" + (selectedLayer?.id === l.id ? " current" : multiIds.includes(l.id)?" multi-picked":"") + (l.hidden ? " is-hidden" : "") +(layerDragOver===l.id?" layer-drag-over":"")}
@@ -1685,7 +1696,7 @@ export default function App() {
                         </div>
                       ))}
                     </div>
-                    <div className="layer-stack-label layer-stack-bottom"><span>맨 뒤</span></div>
+                    
                     </>
                   )}
 {slide.layout!=="freeform"&&<div className="base-layer-stack">
@@ -1968,9 +1979,9 @@ export default function App() {
                   {([[AlignStartVertical,"left","왼쪽"],[AlignCenterVertical,"center-x","가로 중앙"],[AlignEndVertical,"right","오른쪽"],[AlignStartHorizontal,"top","위쪽"],[AlignCenterHorizontal,"center-y","세로 중앙"],[AlignEndHorizontal,"bottom","아래쪽"]] as const).map(([Icon,target,label])=><IconButton key={target} title={"선택 레이어 "+label+" 정렬"} disabled={movableLayers.length<2} onClick={()=>alignBulk(target)}><Icon size={16}/></IconButton>)}
                 </div>
                 {bulkBounds&&<div className="property-pairs">
-                  {(["x","y"] as const).map(axis=><label key={axis} className="property-value"><span>{axis.toUpperCase()}</span><input aria-label={"다중 "+axis.toUpperCase()+" 위치"} type="number" value={Math.round(bulkBounds[axis]*100)/100} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!==""){const d=Number(e.target.value)-bulkBounds[axis];moveBulk(axis==="x"?d:0,axis==="y"?d:0);}}}/></label>)}
-                  <label className="property-value"><span>W</span><input aria-label="다중 너비" readOnly value={Math.round(bulkBounds.right-bulkBounds.x)}/></label>
-                  <label className="property-value"><span>H</span><input aria-label="다중 높이" readOnly value={Math.round(bulkBounds.bottom-bulkBounds.y)}/></label>
+                  {(["x","y"] as const).map(axis=><NumberScrub key={axis} label={"다중 "+axis.toUpperCase()+" 위치"} prefix={axis.toUpperCase()} className="property-value" value={bulkBounds[axis]} onChange={v=>setBulkAxis(axis,v)} begin={begin} end={end}/>)}
+                  <NumberScrub label="다중 너비" prefix="W" className="property-value" value={bulkBounds.right-bulkBounds.x} readOnly/>
+                  <NumberScrub label="다중 높이" prefix="H" className="property-value" value={bulkBounds.bottom-bulkBounds.y} readOnly/>
                 </div>}
                 <div className="property-inline"><button className="button secondary" disabled={movableLayers.length<3} onClick={()=>distributeBulk("x")}>가로 간격 균등</button><button className="button secondary" disabled={movableLayers.length<3} onClick={()=>distributeBulk("y")}>세로 간격 균등</button></div>
               </Section>
@@ -1999,15 +2010,21 @@ export default function App() {
                         {([[AlignStartVertical,"left","왼쪽"],[AlignCenterVertical,"center-x","가로 중앙"],[AlignEndVertical,"right","오른쪽"],[AlignStartHorizontal,"top","위쪽"],[AlignCenterHorizontal,"center-y","세로 중앙"],[AlignEndHorizontal,"bottom","아래쪽"]] as const).map(([Icon,target,label])=><IconButton key={target} title={"캔버스 "+label+" 정렬"} onClick={()=>mutate(d=>cmd.alignLayer(d,slide.id,selectedLayer.id,target))}><Icon size={16}/></IconButton>)}
                       </div>
                       <div className="property-pairs">
-                        {(["x","y","width","height","rotation","opacity"] as const).map(k=><label key={k} className="property-value">
-                          <span>{{x:"X",y:"Y",width:"W",height:"H",rotation:"°",opacity:"%" }[k]}</span>
-                          <input type="number" aria-label={{x:"X 위치",y:"Y 위치",width:"박스 너비",height:"박스 높이",rotation:"회전 각도",opacity:"투명도"}[k]}
-                            min={k==="width"||k==="height"?20:k==="opacity"?0:undefined} max={k==="opacity"?100:undefined} step={k==="rotation"?.1:1}
-                            value={k==="opacity"?Math.round(selectedLayer.opacity*100):Math.round(selectedLayer[k]*100)/100}
-                            onFocus={begin} onBlur={end} onChange={e=>{const n=Number(e.target.value);if(e.target.value!==""&&Number.isFinite(n))layerChange(selectedLayer.id,{[k]:k==="opacity"?Math.max(0,Math.min(100,n))/100:n});}}/>
-                        </label>)}
+                        {(["x","y","width","height","rotation","opacity"] as const).map(k=><NumberScrub key={selectedLayer.id+k}
+                          className="property-value" prefix={{x:"X",y:"Y",width:"W",height:"H",rotation:<RotateCcw size={13}/>,opacity:"%"}[k]}
+                          label={{x:"X 위치",y:"Y 위치",width:"박스 너비",height:"박스 높이",rotation:"회전 각도",opacity:"투명도"}[k]}
+                          min={k==="width"||k==="height"?20:k==="opacity"?0:undefined} max={k==="opacity"?100:undefined} step={k==="rotation"?.1:1}
+                          scrubStep={k==="rotation"?1:undefined} unit={k==="rotation"?"°":k==="opacity"?"%":undefined}
+                          value={k==="opacity"?Math.round(selectedLayer.opacity*100):selectedLayer[k]}
+                          begin={begin} end={end} onChange={n=>layerChange(selectedLayer.id,{[k]:k==="opacity"?n/100:n})}/>)}
                       </div>
-                      <div className="property-inline transform-actions"><button className="button secondary" aria-pressed={!!selectedLayer.lockAspect} onClick={()=>mutate(d=>cmd.setLayerFlags(d,slide.id,selectedLayer.id,{lockAspect:!selectedLayer.lockAspect}))}>{selectedLayer.lockAspect?<Link2 size={14}/>:<Unlink2 size={14}/>} 비율 유지</button><button className="button secondary" onClick={()=>layerChange(selectedLayer.id,{rotation:0})}><RotateCcw size={14}/> 회전 초기화</button></div>
+                      <div className="property-inline transform-actions">
+                        <button className="icon-button" aria-label="비율 유지" title="비율 유지" aria-pressed={!!selectedLayer.lockAspect} onClick={()=>mutate(d=>cmd.setLayerFlags(d,slide.id,selectedLayer.id,{lockAspect:!selectedLayer.lockAspect}))}>{selectedLayer.lockAspect?<Link2 size={15}/>:<Unlink2 size={15}/>}</button>
+                        <span className="transform-action-divider"/>
+                        <button className="icon-button" aria-label="가로 반전" title="가로 반전" aria-pressed={!!selectedLayer.flipX} onClick={()=>layerChange(selectedLayer.id,{flipX:!selectedLayer.flipX})}><FlipHorizontal2 size={15}/></button>
+                        <button className="icon-button" aria-label="세로 반전" title="세로 반전" aria-pressed={!!selectedLayer.flipY} onClick={()=>layerChange(selectedLayer.id,{flipY:!selectedLayer.flipY})}><FlipVertical2 size={15}/></button>
+                        <button className="icon-button" aria-label="회전 초기화" title="회전 초기화" onClick={()=>layerChange(selectedLayer.id,{rotation:0})}><RotateCcw size={15}/></button>
+                      </div>
                     </Section>
                     {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="이미지 도구"><button className="button secondary full inspector-cutout" onClick={()=>openCutout()}><Scissors size={16}/> 이미지 누끼 작업실 열기</button></Section>}
                     {selectedLayer.kind === "text" ? <>
@@ -2016,7 +2033,7 @@ export default function App() {
                         mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontFamily,...(weights?{fontWeight:weights.reduce((best,w)=>Math.abs(w-selectedLayer.textStyle.fontWeight)<Math.abs(best-selectedLayer.textStyle.fontWeight)?w:best)}:{})}));
                       }}>{fontOptions.map(id=><option value={id} key={id}>{fontInfo[id].name}</option>)}</select></label>
                       <div className="position-grid quick-text-grid">
-                        <label>크기 (px)<input aria-label="글자 크기" type="number" min={12} max={240} value={Math.round(selectedLayer.textStyle.fontSize*100)/100} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontSize:Math.max(12,Math.min(240,+e.target.value))}));}}/></label>
+                        <div className="quick-size-field"><span>크기</span><NumberScrub label="글자 크기" value={selectedLayer.textStyle.fontSize} min={12} max={240} prefix={<Type size={13}/>} unit="px" begin={begin} end={end} onChange={fontSize=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{fontSize}))}/></div>
                         <label>글자색<input aria-label="빠른 글자색" type="color" value={selectedLayer.textStyle.color} onPointerDown={begin} onBlur={end} onChange={e=>mutate(d=>cmd.updateTextLayer(d,slide.id,selectedLayer.id,undefined,{color:e.target.value}))}/></label>
                       </div>
                       <button className="button secondary property-toggle" aria-pressed={!!selectedLayer.autoFit} onClick={()=>mutate(d=>cmd.setTextAutoFit(d,slide.id,selectedLayer.id,!selectedLayer.autoFit))}><span>자동 글자 맞춤</span><span className="property-toggle-state">{selectedLayer.autoFit?"켜짐":"꺼짐"}</span></button>
@@ -2065,15 +2082,11 @@ export default function App() {
                         {selectedLayer.frame && !selectedLayer.mask && selectedLayer.opinionRole!=="photo" && <>
                           <button className="button secondary full" aria-pressed={!!selectedLayer.frame.cutout} onClick={()=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,cutout:!selectedLayer.frame!.cutout},crop:{...(selectedLayer.crop??legacyCrop),fit:selectedLayer.frame!.cutout?"cover":"contain"}})}>투명 사진 배경 · {selectedLayer.frame.cutout?"켜짐":"꺼짐"}</button>
                           {selectedLayer.frame.cutout ? <p className="layer-control-note">투명 PNG/WebP의 실제 외곽선을 사용합니다. 일반 JPG의 배경을 자동 제거하지는 않습니다.</p> :
-                            <Range label="프레임 곡률" value={selectedLayer.frame.radius} min={0} max={520} onChange={radius=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,radius}})} begin={begin} end={end}/>}
-                          <Range label={selectedLayer.frame.cutout?"누끼 테두리":"프레임 테두리"} value={selectedLayer.frame.borderWidth} min={0} max={60} onChange={borderWidth=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderWidth}})} begin={begin} end={end}/>
+                            <Range label="프레임 곡률" unit="px" value={selectedLayer.frame.radius} min={0} max={520} onChange={radius=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,radius}})} begin={begin} end={end}/>}
+                          <Range label={selectedLayer.frame.cutout?"누끼 테두리":"프레임 테두리"} unit="px" value={selectedLayer.frame.borderWidth} min={0} max={60} onChange={borderWidth=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderWidth}})} begin={begin} end={end}/>
                           {!selectedLayer.frame.cutout&&<label className="color-row"><span>프레임 배경색</span><input type="color" aria-label="프레임 배경색" value={selectedLayer.frame.background} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,background:e.target.value}})}/></label>}
                           <label className="color-row"><span>프레임 테두리색</span><input type="color" aria-label="프레임 테두리색" value={selectedLayer.frame.borderColor} onPointerDown={begin} onBlur={end} onChange={e=>layerChange(selectedLayer.id,{frame:{...selectedLayer.frame!,borderColor:e.target.value}})}/></label>
                         </>}
-                        <div className="layer-tools">
-                          <button className="button secondary" aria-pressed={!!selectedLayer.flipX} onClick={() => layerChange(selectedLayer.id, {flipX: !selectedLayer.flipX})}><FlipHorizontal2 size={15}/> 가로 반전</button>
-                          <button className="button secondary" aria-pressed={!!selectedLayer.flipY} onClick={() => layerChange(selectedLayer.id, {flipY: !selectedLayer.flipY})}><FlipVertical2 size={15}/> 세로 반전</button>
-                        </div>
                         <Range
                           label="크롭 X"
                           value={(selectedLayer.crop ?? legacyCrop).x}
@@ -2198,8 +2211,10 @@ export default function App() {
                   begin={begin} end={end}
                 />}
                 {rightTab==="edit"&&selection?.kind==="field"&&<Section title="텍스트 위치 및 박스">
-                  <div className="position-grid">{(["x","y"] as const).map(k=><label key={k}>{k.toUpperCase()}<input aria-label={k==="x"?"텍스트 X 위치":"텍스트 Y 위치"} type="number" value={Math.round(slide.offsets[selection.id][k]*100)/100} onFocus={begin} onBlur={end} onChange={e=>{if(e.target.value!=="")mutate(d=>cmd.setElementOffset(d,slide.id,selection.id,{...slide.offsets[selection.id],[k]:Number(e.target.value)}));}}/></label>)}</div>
-                  <div className="position-grid">{(["width","height"] as const).map(k=><label key={k}>{k==="width"?"박스 너비":"박스 높이"} (px)<input aria-label={k==="width"?"기본 텍스트 박스 너비":"기본 텍스트 박스 높이"} type="number" min={20} max={2880} value={slide.fieldBoxes?.[selection.id]?.[k]===undefined?"":Math.round(slide.fieldBoxes[selection.id]![k]!*100)/100} placeholder={String(Math.max(20,k==="width"?fieldElement?.offsetWidth??1080:fieldElement?.offsetHeight??60))} onFocus={begin} onBlur={end} onChange={e=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,{[k]:e.target.value===""?undefined:Number(e.target.value)}))}/></label>)}</div>
+                  <div className="property-pairs">
+                    {(["x","y"] as const).map(k=><NumberScrub key={k} className="property-value" prefix={k.toUpperCase()} label={k==="x"?"텍스트 X 위치":"텍스트 Y 위치"} value={slide.offsets[selection.id][k]} begin={begin} end={end} onChange={n=>mutate(d=>cmd.setElementOffset(d,slide.id,selection.id,{...slide.offsets[selection.id],[k]:n}))}/>)}
+                    {(["width","height"] as const).map(k=>{const fallback=Math.max(20,k==="width"?fieldElement?.offsetWidth??1080:fieldElement?.offsetHeight??60);return <NumberScrub key={k} className="property-value" prefix={k==="width"?"W":"H"} label={k==="width"?"기본 텍스트 박스 너비":"기본 텍스트 박스 높이"} min={20} max={2880} value={slide.fieldBoxes?.[selection.id]?.[k]} fallback={fallback} placeholder={String(fallback)} begin={begin} end={end} onChange={n=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,{[k]:n}))} onEmpty={()=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,{[k]:undefined}))}/>;})}
+                  </div>
                   <button className="button secondary full" onClick={()=>mutate(d=>cmd.setFieldBox(d,slide.id,selection.id,null))}>자동 박스 크기 복원</button>
                   <p className="layer-control-note">빈 값이면 템플릿이 크기를 자동 조절합니다. 높이를 줄이면 문구가 잘릴 수 있습니다.</p>
                 </Section>}
@@ -2329,9 +2344,9 @@ export default function App() {
                         begin={begin}
                         end={end}
                       />
-                      <div className="layer-tools">
-                        <button className="button secondary" aria-pressed={!!slide.photo.flipX} onClick={() => photoChange({flipX: !slide.photo.flipX})}><FlipHorizontal2 size={15}/> 가로 반전</button>
-                        <button className="button secondary" aria-pressed={!!slide.photo.flipY} onClick={() => photoChange({flipY: !slide.photo.flipY})}><FlipVertical2 size={15}/> 세로 반전</button>
+                      <div className="layer-tools photo-flip-tools"><span>반전</span>
+                        <button className="icon-button" aria-label="가로 반전" title="가로 반전" aria-pressed={!!slide.photo.flipX} onClick={() => photoChange({flipX: !slide.photo.flipX})}><FlipHorizontal2 size={15}/></button>
+                        <button className="icon-button" aria-label="세로 반전" title="세로 반전" aria-pressed={!!slide.photo.flipY} onClick={() => photoChange({flipY: !slide.photo.flipY})}><FlipVertical2 size={15}/></button>
                       </div>
                       <button
                         className="button secondary full"
