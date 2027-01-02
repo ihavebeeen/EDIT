@@ -43,13 +43,13 @@ try {
   assert.equal(await page.getByLabel("글자 크기",{exact:true}).inputValue(),"36");
   assert.equal(await page.getByLabel("박스 너비",{exact:true}).inputValue(),"520");
   await page.screenshot({path:"browser-qa/03-text-inspector.png"});
-  await page.locator(".inspector-tabs").getByRole("button",{name:/레이어/}).click();
+  await page.locator(".navigator-tabs").getByRole("button",{name:"구성",exact:true}).click();
   const rows=page.locator(".layer-list .layer-row");
   const top=await rows.first().innerText();
   assert(top.includes("텍스트"));
-  await page.getByRole("button",{name:"맨 뒤로",exact:true}).click();
+  await page.locator(".right-panel").getByRole("button",{name:"맨 뒤로",exact:true}).click();
   assert((await rows.last().innerText()).includes("텍스트"));
-  await page.getByRole("button",{name:"맨 앞으로",exact:true}).click();
+  await page.locator(".right-panel").getByRole("button",{name:"맨 앞으로",exact:true}).click();
   assert((await rows.first().innerText()).includes("텍스트"));
   await page.screenshot({path:"browser-qa/04-layer-stack.png"});
   console.log("Chromium smoke: real SlimSAM station image, alpha pixels, slide insertion, font/size/box controls, and layer order verified.");
