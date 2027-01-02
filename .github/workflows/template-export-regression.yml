@@ -1,0 +1,42 @@
+name: Template export and editor regression
+on:
+  push:
+    branches: [codex/template-export-regression]
+permissions:
+  contents: read
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [templates, editor]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.57.0 pngjs@7.0.0
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 >/tmp/preview.log 2>&1 &
+          for n in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          if [ "${{ matrix.suite }}" = "templates" ]; then
+            node tests/template_export_browser.mjs
+          else
+            node tests/range_style_model.mjs
+            node tests/color_range_browser.mjs
+            node tests/hex_inspector_browser.mjs
+            node tests/scrub_inspector_browser.mjs
+            node tests/compact_inspector_browser.mjs
+            node tests/multiframe_browser.mjs
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.suite }}-results
+          path: browser-qa/
