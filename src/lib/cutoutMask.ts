@@ -25,3 +25,13 @@ export function cropBounds(a:Uint8Array,w:number,h:number,ow:number,oh:number,tr
  const pad=2+Math.ceil(feather*3),x=Math.max(0,Math.floor((minX-pad)*ow/w)),y=Math.max(0,Math.floor((minY-pad)*oh/h));
  return{x,y,width:Math.max(1,Math.min(ow,Math.ceil((maxX+1+pad)*ow/w))-x),height:Math.max(1,Math.min(oh,Math.ceil((maxY+1+pad)*oh/h))-y)};
 }
+
+/** Shift only uncertain pixels, keeping fully opaque and fully transparent regions intact. */
+export function adjustMatte(alpha:Uint8Array,bias:number){
+ if(!bias)return alpha;
+ const b=new Uint8Array(alpha.length),strength=Math.max(-50,Math.min(50,bias))/50;
+ for(let i=0;i<alpha.length;i++){const t=alpha[i]/255;
+  b[i]=Math.round(255*Math.max(0,Math.min(1,t+strength*t*(1-t))));
+ }
+ return b;
+}

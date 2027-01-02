@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import ts from "typescript";
+function load(path){const m={exports:{}};new Function("exports","module",ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(m.exports,m);return m.exports;}
+const {prepareInpaint}=load("src/lib/inpaint.ts");
+const {adjustMatte,refineMask}=load("src/lib/cutoutMask.ts");
+global.document={createElement(){const c={width:0,height:0};c.getContext=()=>({drawImage(){},getImageData(){return {data:new Uint8ClampedArray(c.width*c.height*4)};}});return c;}};
+const alpha=Uint8Array.of(0,30,128,220,255);
+assert.deepEqual(adjustMatte(alpha,0),alpha);
+assert(adjustMatte(alpha,-50)[2]<128);assert(adjustMatte(alpha,50)[2]>128);
+assert.equal(adjustMatte(alpha,50)[0],0); assert.equal(adjustMatte(alpha,-50)[4],255);
+const w=1024,h=1024,a=new Uint8Array(w*h);for(let y=500;y<525;y++)for(let x=500;x<525;x++)a[y*w+x]=255;
+const old=prepareInpaint({},2048,2048,a,w,h,6,512);
+const detail=prepareInpaint({},2048,2048,a,w,h,6,768);
+const local=prepareInpaint({},2048,2048,a,w,h,2,512,true);
+assert.equal(detail.size,768);assert.equal(detail.rgb.length,768*768*4);assert.equal(detail.mask.length,768*768);
+assert.deepEqual(old.region,detail.region);assert(local.region.side<old.region.side);
+assert.equal(local.region.side,512);
+assert.throws(()=>prepareInpaint({},2048,2048,new Uint8Array(w*h).fill(255),w,h,6,512,true),/작은 영역/);
+const previous=new Uint8Array(a),retouch=refineMask(new Uint8Array(w*h),w,h,[{points:[{x:.1,y:.1}],radius:.01,restore:true}]);assert.deepEqual(a,previous);assert(retouch[102*w+102]>0);
+console.log("PASS: 512/768 input sizes, consistent region/padding, localized retouch, soft-matte adjustment");

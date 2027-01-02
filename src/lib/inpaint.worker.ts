@@ -1,13 +1,13 @@
 // Keyless, local LaMa inference. Network traffic contains only public model/runtime downloads.
 // Apache-2.0 ONNX export: https://huggingface.co/g-ronimo/lama
-const MODEL="https://huggingface.co/g-ronimo/lama/resolve/7be723c92809c3b52f1bc11c1c403081b5243656/lama_512_int8.onnx";
+const STANDARD_MODEL="https://huggingface.co/g-ronimo/lama/resolve/7be723c92809c3b52f1bc11c1c403081b5243656/lama_512_int8.onnx";
 const RUNTIME="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
+const DETAIL_MODEL="https://huggingface.co/g-ronimo/lama/resolve/7be723c92809c3b52f1bc11c1c403081b5243656/lama_int8.onnx";
 const CACHE="carousel-lama-7be723c";
-const n=512,N=n*n;
-type Request={rgb:Uint8ClampedArray;mask:Uint8Array};
+type Request={rgb:Uint8ClampedArray;mask:Uint8Array;size?:512|768};
 const scope=self as unknown as {onmessage:((e:MessageEvent<Request>)=>void)|null;postMessage:(data:unknown,transfer?:Transferable[])=>void};
 const status=(message:string)=>scope.postMessage({type:"status",message});
-async function weights(){
+async function weights(MODEL:string){
   let cache:Cache|undefined;try{cache=await caches.open(CACHE);const hit=await cache.match(MODEL);if(hit){status("저장된 모델 불러오는 중");return new Uint8Array(await hit.arrayBuffer());}}catch{/* private mode */}
   const response=await fetch(MODEL,{cache:"force-cache"});
   if(!response.ok)throw Error("공개 모델 다운로드 실패 ("+response.status+")");
@@ -24,15 +24,16 @@ async function weights(){
 scope.onmessage=async({data})=>{
   let session:any;
   try{
+    const n=data.size??512,N=n*n;if(n!==512&&n!==768)throw Error("지원하지 않는 복원 해상도");
     if(data.rgb.length!==N*4||data.mask.length!==N)throw Error("복원 이미지 크기가 잘못되었습니다.");
     status("배경 복원 모델 준비 중");
-    const [ort,bytes]=await Promise.all([import(/* @vite-ignore */ (RUNTIME+"ort.wasm.min.mjs")),weights()]);
+    const [ort,bytes]=await Promise.all([import(/* @vite-ignore */ (RUNTIME+"ort.wasm.min.mjs")),weights(n===768?DETAIL_MODEL:STANDARD_MODEL)]);
     ort.env.wasm.wasmPaths=RUNTIME;ort.env.wasm.numThreads=1;ort.env.wasm.proxy=false;
     status("배경 복원 엔진 준비 중");
     session=await ort.InferenceSession.create(bytes,{executionProviders:["wasm"],graphOptimizationLevel:"all"});
     const input=new Float32Array(N*4);
     for(let i=0;i<N;i++){const hole=data.mask[i]?1:0;input[i+N*3]=hole;if(!hole){input[i]=data.rgb[i*4]/255;input[i+N]=data.rgb[i*4+1]/255;input[i+N*2]=data.rgb[i*4+2]/255;}}
-    status("인물 뒤 배경을 복원하는 중…");
+    status(n+"px 해상도로 배경을 복원하는 중…");
     const result=await session.run({input:new ort.Tensor("float32",input,[1,4,n,n])});
     const values=result.output?.data as Float32Array;
     if(!values||values.length!==N*3)throw Error("모델 출력 크기가 잘못되었습니다.");
