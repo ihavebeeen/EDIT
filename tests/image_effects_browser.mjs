@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {chromium} from "playwright";
 import {PNG} from "pngjs";
@@ -13,7 +14,7 @@ const selected=()=>frame.locator(".floating-layer.element-selected");
 async function drop(filename,name,type){const src=readFileSync(filename).toString("base64");await frame.locator(".interactive.slide-canvas").evaluate((el,{src,name,type})=>{const file=new File([Uint8Array.from(atob(src),c=>c.charCodeAt(0))],name,{type}),dt=new DataTransfer();dt.items.add(file);const r=el.getBoundingClientRect();el.dispatchEvent(new DragEvent("drop",{dataTransfer:dt,clientX:r.left+r.width*.5,clientY:r.top+r.height*.5,bubbles:true,cancelable:true}));},{src,name,type});await row(name).waitFor({timeout:40000});}
 async function open(label="효과 추가"){await btn(label,right).click();await modal.waitFor();await modal.locator(".fx-preset img").first().waitFor({timeout:30000});await modal.locator("canvas").waitFor();}
 async function ready(){await page.waitForFunction(()=>!document.querySelector(".fx-processing")&&!document.querySelector(".fx-error")&&document.querySelector(".effect-studio .fx-footer")?.textContent.includes("미리보기 완료"),{},{timeout:45000});}
-async function previewFile(name){const b64=await modal.locator("canvas").evaluate(c=>c.toDataURL("image/png").split(",")[1]);writeFileSync("browser-qa/"+name+".png",Buffer.from(b64,"base64"));return b64;}
+async function previewFile(name){const b64=await modal.locator("canvas").evaluate(c=>c.toDataURL("image/png").split(",")[1]);writeFileSync("browser-qa/"+name+".png",Buffer.from(b64,"base64"));return createHash("sha256").update(b64).digest("hex");}
 async function imageFile(loc,name){const b64=await loc.evaluate(async i=>{await i.decode();const c=document.createElement("canvas");c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext("2d").drawImage(i,0,0);return c.toDataURL("image/png").split(",")[1];});writeFileSync("browser-qa/"+name+".png",Buffer.from(b64,"base64"));return PNG.sync.read(Buffer.from(b64,"base64"));}
 async function apply(){await btn("편집기에 적용").click();await modal.waitFor({state:"detached",timeout:90000});}
 try{

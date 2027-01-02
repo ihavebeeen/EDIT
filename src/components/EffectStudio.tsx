@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {ArrowLeft,ArrowUp,ArrowDown,Check,Eye,EyeOff,RotateCcw,Plus,Trash2,WandSparkles,ZoomIn,ZoomOut,LoaderCircle} from "lucide-react";
 import NumberScrub from "./NumberScrub";
 import ColorField from "./ColorField";
@@ -32,6 +32,8 @@ export default function EffectStudio({source,onClose,onApply}:Props){
   const [steps,setSteps]=useState<EffectStep[]>(initial),[activeId,setActiveId]=useState(initial.at(-1)?.id??""),[family,setFamily]=useState<"all"|"print"|"color"|"digital">("all");
   const [image,setImage]=useState<HTMLImageElement|null>(null),[base,setBase]=useState<Raster|null>(null),[result,setResult]=useState<Raster|null>(null),[thumbs,setThumbs]=useState<Record<string,string>>({});
   const [status,setStatus]=useState("사진을 불러오는 중"),[error,setError]=useState(""),[processing,setProcessing]=useState(false),[applying,setApplying]=useState(false);
+  const [renderedRevision,setRenderedRevision]=useState("");
+  const revision=JSON.stringify(steps),pending=processing||!!base&&renderedRevision!==revision&&!error;
   const [view,setView]=useState<"effect"|"original"|"compare">("effect"),[zoom,setZoom]=useState(100),[stageSize,setStageSize]=useState({w:600,h:400});
   const stage=useRef<HTMLDivElement>(null),preview=useRef<HTMLCanvasElement>(null),fullWorker=useRef<Worker|null>(null),alive=useRef(true);
   const active=steps.find(s=>s.id===activeId),controls=active?effectControls(active.kind):null;
@@ -44,22 +46,22 @@ export default function EffectStudio({source,onClose,onApply}:Props){
   useEffect(()=>{const el=stage.current;if(!el)return;const measure=()=>setStageSize({w:Math.max(1,el.clientWidth-36),h:Math.max(1,el.clientHeight-36)});measure();const ro=new ResizeObserver(measure);ro.observe(el);return()=>ro.disconnect();},[]);
   useEffect(()=>{
     if(!base)return;
-    if(!activeEffects(steps).length){setResult(base);setProcessing(false);setError("");setStatus("원본");return;}
+    if(!activeEffects(steps).length){setResult(base);setRenderedRevision(revision);setProcessing(false);setError("");setStatus("원본");return;}
     let canceled=false,worker:Worker|undefined;setProcessing(true);setError("");setStatus("미리보기 처리 중");
     const timer=window.setTimeout(async()=>{try{
       worker=new Worker(new URL("../lib/imageEffects.worker.ts",import.meta.url),{type:"module"});
-      const next=await renderWorker(base,steps,worker);if(canceled)return;setResult(next);setStatus("미리보기 완료");setProcessing(false);
+      const next=await renderWorker(base,steps,worker);if(canceled)return;setResult(next);setRenderedRevision(revision);setStatus("미리보기 완료");setProcessing(false);
     }catch(e){if(!canceled){setProcessing(false);setError(e instanceof Error?e.message:"효과 처리 실패");setStatus("처리 실패");}}finally{worker?.terminate();}},70);
     return()=>{canceled=true;clearTimeout(timer);worker?.terminate();};
-  },[base,steps]);
-  useEffect(()=>{if(result&&preview.current)paint(preview.current,result);},[result,view]);
+  },[base,steps,revision]);
+  useLayoutEffect(()=>{if(result&&preview.current)paint(preview.current,result);},[result,view]);
   useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!applying&&!document.querySelector(".color-popover")){e.preventDefault();onClose();}};window.addEventListener("keydown",key);return()=>window.removeEventListener("keydown",key);},[applying,onClose]);
   function append(kind:EffectKind){if(steps.length>=MAX_EFFECTS)return;const step=newEffect(kind,uid());setSteps(s=>[...s,step]);setActiveId(step.id);setView("effect");}
   function change(patch:Partial<EffectStep>){setSteps(s=>s.map(v=>v.id===activeId?{...v,...patch}:v));}
   function remove(id:string){setSteps(s=>{const next=s.filter(v=>v.id!==id);if(activeId===id)setActiveId(next.at(-1)?.id??"");return next;});}
   function move(id:string,direction:number){setSteps(s=>{const i=s.findIndex(v=>v.id===id),j=i+direction;if(i<0||j<0||j>=s.length)return s;const next=[...s];[next[i],next[j]]=[next[j],next[i]];return next;});}
   async function apply(){
-    if(!image||applying||processing||error)return;
+    if(!image||applying||pending||error)return;
     setApplying(true);setStatus("원본 해상도로 렌더링 중");setError("");
     let worker:Worker|undefined;
     try{
@@ -80,7 +82,7 @@ export default function EffectStudio({source,onClose,onApply}:Props){
     <header className="fx-header">
       <button className="button secondary" disabled={applying} onClick={onClose}><ArrowLeft size={16}/> 편집기로 돌아가기</button>
       <div className="fx-heading"><WandSparkles size={19}/><h1>이미지 효과</h1></div>
-      <button className="button primary" disabled={!image||applying||processing||!!error} onClick={apply}>{applying?<LoaderCircle className="spin" size={16}/>:<Check size={16}/>} {applying?"적용 중…":"효과 적용"}</button>
+      <button className="button primary" disabled={!image||applying||pending||!!error} onClick={apply}>{applying?<LoaderCircle className="spin" size={16}/>:<Check size={16}/>} {applying?"적용 중…":"효과 적용"}</button>
     </header>
     <div className="fx-body">
       <main className="fx-workspace">
@@ -89,10 +91,10 @@ export default function EffectStudio({source,onClose,onApply}:Props){
           <div className="fx-zoom"><button title="효과 축소" aria-label="효과 축소" disabled={zoom<=100} onClick={()=>setZoom(v=>Math.max(100,v-50))}><ZoomOut size={16}/></button><button title="화면에 맞춤" onClick={()=>setZoom(100)}>{zoom}%</button><button title="효과 확대" aria-label="효과 확대" disabled={zoom>=400} onClick={()=>setZoom(v=>Math.min(400,v+50))}><ZoomIn size={16}/></button></div>
         </div>
         <div className="fx-stage" ref={stage}>
-          {base?<div className="fx-preview-wrap" style={{minWidth:Math.max(stageSize.w,(view==="compare"?2:1)*width+(view==="compare"?16:0)),minHeight:Math.max(stageSize.h,height)}}>{view!=="effect"&&tile(true)}{view!=="original"&&tile(false)}</div>:<div className="fx-loading"><LoaderCircle size={24} className="spin"/>{status}</div>}
-          {(processing||applying)&&<div className="fx-processing" role="status"><LoaderCircle size={14} className="spin"/>{status}</div>}
+          {base?<div className="fx-preview-wrap" style={{minWidth:Math.max(stageSize.w,(view==="compare"?2:1)*width+(view==="compare"?16:0)),minHeight:Math.max(stageSize.h,height)}}>{view!=="effect"&&tile(true)}{view!=="original"&&tile(false)}</div>:<div className="fx-loading"><LoaderCircle size={24} className="spin"/>{pending&&!applying?"미리보기 처리 중":status}</div>}
+          {(pending||applying)&&<div className="fx-processing" role="status"><LoaderCircle size={14} className="spin"/>{pending&&!applying?"미리보기 처리 중":status}</div>}
         </div>
-        <footer className="fx-footer"><span>{source.name}{image?" · "+image.naturalWidth+" × "+image.naturalHeight+" px":""}</span><span>{error?error:status} · 원본 보존</span></footer>
+        <footer className="fx-footer"><span>{source.name}{image?" · "+image.naturalWidth+" × "+image.naturalHeight+" px":""}</span><span>{error?error:pending&&!applying?"미리보기 처리 중":status} · 원본 보존</span></footer>
       </main>
       <aside className="fx-inspector" aria-label="효과 속성" inert={applying}>
         <div className="fx-section fx-stack">
@@ -119,7 +121,7 @@ export default function EffectStudio({source,onClose,onApply}:Props){
           <div className="fx-filters">{([["all","전체"],["print","인쇄"],["color","색감"],["digital","디지털"]] as const).map(([v,label])=><button key={v} aria-pressed={family===v} onClick={()=>setFamily(v)}>{label}</button>)}</div>
           <div className="fx-preset-grid">{effectPresets.filter(p=>family==="all"||family===p.family).map(p=><button className="fx-preset" key={p.id} disabled={!image||steps.length>=MAX_EFFECTS||applying} onClick={()=>append(p.id)} aria-label={p.label+" 추가"}><div className="fx-swatch">{thumbs[p.id]?<img src={thumbs[p.id]} alt="" draggable={false}/>:<WandSparkles size={18}/>}<span><Plus size={13}/></span></div><strong>{p.label}</strong></button>)}</div>
         </div>
-        <div className="fx-inspector-footer">{error&&<p className="fx-error" role="alert">{error}</p>}<span>{enabled}개 효과 활성 · 원본 투명도 유지</span><button className="button primary full" disabled={!image||applying||processing||!!error} onClick={apply}><Check size={16}/> 편집기에 적용</button></div>
+        <div className="fx-inspector-footer">{error&&<p className="fx-error" role="alert">{error}</p>}<span>{enabled}개 효과 활성 · 원본 투명도 유지</span><button className="button primary full" disabled={!image||applying||pending||!!error} onClick={apply}><Check size={16}/> 편집기에 적용</button></div>
       </aside>
     </div>
   </div>;
