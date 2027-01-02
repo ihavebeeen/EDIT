@@ -3122,3 +3122,10 @@ html { -webkit-text-size-adjust: 100%; }
 .ai-gallery-mode .ai-review-inspection>img{max-width:540px;justify-self:center;}
 .ai-workflow-actions{flex-wrap:wrap;}
 @media(max-width:640px){.modal:has(.ai-gallery-mode){width:100%;max-height:95dvh;}.ai-gallery-mode .ai-review-inspection{grid-template-columns:1fr;}.ai-gallery-controls{flex-wrap:wrap;}.ai-review-results{scroll-margin-top:150px;}}
+
+/* Keep the dialog heading outside the scrolling gallery, including narrow screens. */
+.modal:has(.ai-panel){display:flex;flex-direction:column;overflow:hidden;}
+.modal:has(.ai-panel)>.modal-head{position:relative;top:auto;flex:none;margin-top:-12px;}
+.modal:has(.ai-panel)>.ai-panel{min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-top:60px;}
+.ai-panel .modal-actions{top:0;}
+.ai-review-results,.ai-review-detail{scroll-margin-top:8px;}

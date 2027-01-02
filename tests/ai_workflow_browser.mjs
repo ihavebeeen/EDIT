@@ -27,13 +27,15 @@ try{
     {op:"add_text",name:"overflow test",text:"긴 문장을 여러 줄로 작성해 텍스트가 박스에서 잘리는지 검사합니다. ".repeat(8),style:{fontSize:38,color:"#ffffff"},geometry:{x:80,y:920,width:420,height:80},autoFit:false}
   ]}]};
   await modal.getByLabel("명령 JSON 열기").setInputFiles({name:"qa-plan.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
-  await page.waitForFunction(()=>document.querySelector('textarea[aria-label="AI 편집 명령 JSON"]')?.value.includes("qa-transparent-subject.png"));await btn("명령 검증",modal).click();
+  await page.waitForFunction(()=>document.querySelector('textarea[aria-label="AI 편집 명령 JSON"]')?.value.includes("qa-transparent-subject.png"));await btn("검증하고 렌더링",modal).click();
   await modal.getByText("검증 성공 · 4개 명령").waitFor();
   assert.equal(await page.locator("[data-workspace-frame]").count(),beforeCount);
-  await btn("적용 전 렌더링",modal).click();
-  await modal.locator(".ai-review-page img").waitFor({timeout:90000});
-  assert.equal(await modal.locator(".ai-review-page img").evaluate(async e=>{await e.decode();return e.naturalWidth;}),540);
-  await modal.locator(".ai-review-page").click();
+  const previews=modal.locator(".ai-review-page");
+  const target=previews.nth(newIndex-1);
+  await target.locator("img").waitFor({timeout:90000});
+  assert.equal(await previews.count(),newIndex);
+  assert.equal(await target.locator("img").evaluate(async e=>{await e.decode();return e.naturalWidth;}),540);
+  await target.click();
   assert((await modal.locator(".ai-review-detail").innerText()).includes("텍스트가 박스에서 잘립니다"));
   await modal.locator(".ai-review-diagnostics").scrollIntoViewIfNeeded();
   await page.screenshot({path:"browser-qa/ai-review-detail.png"});
