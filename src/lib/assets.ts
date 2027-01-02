@@ -361,3 +361,20 @@ export async function prepareBundledAssets(
   }));
   return { payloads: results.filter((a): a is AssetPayload => !!a), skipped, total: entries.length };
 }
+
+/** Web images sometimes arrive as HTML rather than a binary clipboard item.
+ * Only explicit image sources are accepted, never ordinary pasted text/links. */
+export function clipboardImageUrl(dt:DataTransfer|null,allowUri=false):string|undefined{
+  if(!dt)return;const html=dt.getData("text/html");
+  let src:string|null|undefined;
+  if(html){const inert=document.createElement("template");inert.innerHTML=html;src=inert.content.querySelector("img")?.getAttribute("src");}
+  if(!src&&allowUri){const value=dt.getData("text/uri-list").split(/\r?\n/).find(s=>s&&!s.startsWith("#"));if(value&&/\.(png|jpe?g|webp|gif|avif|bmp)(?:[?#]|$)/i.test(value))src=value;}
+  if(!src)return;if(/^data:image\/(png|jpeg|webp|gif|avif|bmp);base64,/i.test(src))return src;
+  try{const url=new URL(src);if(url.protocol==="https:"||url.protocol==="http:")return url.href;}catch{}return;
+}
+export async function readImageUrl(url:string):Promise<File>{
+  const response=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(20000)});
+  if(!response.ok)throw Error("이미지 다운로드 실패");
+  const blob=await response.blob();if(!/^image\/(png|jpeg|webp|gif|avif|bmp|heic|heif)$/i.test(blob.type)||blob.size>40*1024*1024)throw Error("지원되지 않는 이미지");
+  const ext=blob.type.split("/")[1].replace("jpeg","jpg");return new File([blob],"웹 이미지-"+Date.now()+"."+ext,{type:blob.type});
+}

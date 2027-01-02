@@ -102,7 +102,7 @@ import {
   expandFiles,
   prepareAsset,
   prepareBundledAssets,
-  clipboardImages,
+  clipboardImages, clipboardImageUrl, readImageUrl,
   readDrop,
 } from "./lib/assets";
 import {
@@ -273,7 +273,6 @@ export default function App() {
     active = useRef(true),
     fileInput = useRef<HTMLInputElement>(null),
     directImageInput=useRef<HTMLInputElement>(null),
-    layerInput = useRef<HTMLInputElement>(null),
     frameInput=useRef<HTMLInputElement>(null),
     frameTarget=useRef<{draftId:string;slideId:string;layerId:string}|null>(null),
     viewport = useRef<HTMLDivElement>(null),
@@ -863,8 +862,6 @@ export default function App() {
       }
       const target=draftRef.current?.slides.find(s=>s.id===slideId);
       const opinion=target?.opinionLayout?opinionPhoto(target):undefined;
-      const emptyFrame=target.floating.find(l=>l.id===hit&&isImageLayer(l)&&l.frame&&!l.locked&&!l.hidden&&(!l.assetId||!urlsRef.current[l.assetId]));
-      if(emptyFrame&&files.length===1&&/\.(png|webp|jpe?g|avif|heic|heif)$/i.test(files[0].name)){await replaceLayerPhoto(files[0],{draftId:current.id,slideId,layerId:emptyFrame.id});return;}
       if(at&&opinion&&!opinion.locked&&!opinion.hidden&&at.x>=opinion.x&&at.x<=opinion.x+opinion.width&&at.y>=opinion.y&&at.y<=opinion.y+opinion.height){
         mutate(d=>cmd.replaceImageLayer(d,slideId,opinion.id,{id:asset.id,name:asset.name,type:asset.type,width:asset.width,height:asset.height,source:"asset"}));
         selectFrameElement(slideId,{kind:"layer",id:opinion.id});return;
@@ -901,7 +898,8 @@ export default function App() {
   }
   async function dropOnCanvas(e:DragEvent){
     const id=e.dataTransfer.getData(ASSET_DRAG_TYPE),asset=catalogRef.current.assets.find(a=>a.id===id&&a.visible);
-    if(!asset&&!e.dataTransfer.types.includes("Files"))return;
+    const remote=clipboardImageUrl(e.dataTransfer,true);
+    if(!asset&&!e.dataTransfer.types.includes("Files")&&!remote)return;
     e.preventDefault();e.stopPropagation();setCanvasOver(false);
     const frame=(e.target as HTMLElement).closest<HTMLElement>("[data-workspace-frame]"),slideId=frame?.dataset.workspaceFrame;
     const hit=(e.target as HTMLElement).closest<HTMLElement>(".floating-layer")?.dataset.element;
@@ -911,7 +909,7 @@ export default function App() {
     selectFrameElement(slideId,null);
     if(asset){await placeLibraryAsset(asset,at,slideId);return;}
     try{
-      const files=await readDrop(e.dataTransfer),opinion=target.opinionLayout?opinionPhoto(target):undefined;
+      const local=await readDrop(e.dataTransfer),files=local.length?local:remote?[await readImageUrl(remote)]:[],opinion=target.opinionLayout?opinionPhoto(target):undefined;
       if(draftRef.current?.id!==current.id)return;
       const emptyFrame=target.floating.find(l=>l.id===hit&&isImageLayer(l)&&l.frame&&!l.locked&&!l.hidden&&(!l.assetId||!urlsRef.current[l.assetId]));
       if(emptyFrame&&files.length===1&&/\.(png|webp|jpe?g|avif|heic|heif)$/i.test(files[0].name)){await replaceLayerPhoto(files[0],{draftId:current.id,slideId,layerId:emptyFrame.id});return;}
@@ -921,7 +919,7 @@ export default function App() {
       if(files.some(f=>/\.zip$/i.test(f.name)))await registerAssets(files,"append",false,undefined,false,slideId);
       else if(files.every(f=>/\.svg$/i.test(f.name)))await registerAssets(files,"append",true,at,false,slideId);
       else await importCanvasImages(files,slideId,at);
-    }catch{toast("파일을 읽지 못했습니다.");}
+    }catch{toast("이미지를 불러오지 못했습니다. 웹 이미지는 복사하거나 파일로 저장해 다시 시도하세요.");}
   }
   // Project-local media: no registration in the shared asset catalog and no panel switch.
   async function importCanvasImages(files:File[],slideId:string,point?:Point){
@@ -1261,6 +1259,8 @@ export default function App() {
         void importCanvasImages(files,slide.id);
         return;
       }
+      const imageUrl=clipboardImageUrl(e.clipboardData);
+      if(imageUrl){e.preventDefault();e.stopPropagation();const target=slide.id;void readImageUrl(imageUrl).then(file=>importCanvasImages([file],target)).catch(()=>toast("웹 이미지에 접근할 수 없습니다. 이미지 복사 또는 파일 다운로드 후 다시 넣어 주세요."));return;}
       if (copiedLayer.current && e.clipboardData?.getData("text/plain") === copiedLayer.current.token) {
         e.preventDefault(); e.stopPropagation(); void pasteCopiedLayer();
       }
@@ -1574,9 +1574,8 @@ export default function App() {
                 <h2>레이어</h2>
                 <div className="nav-head-actions">
                   <IconButton title="텍스트 레이어 추가" onClick={addFreeText}><Type size={16}/></IconButton>
-                  <IconButton title="이미지 바로 삽입 (드래그 또는 붙여넣기)" onClick={()=>{setTool("select");directImageInput.current?.click();}}><FileImage size={18}/></IconButton>
-              <IconButton title="사진 프레임 추가" onClick={addPhotoFrame}><ImageIcon size={16}/></IconButton>
-                  <IconButton title="이미지 레이어 추가" onClick={()=>layerInput.current?.click()}><Plus size={18}/></IconButton>
+                  <IconButton title="사진 프레임 추가" onClick={addPhotoFrame}><ImageIcon size={16}/></IconButton>
+                  <IconButton title="이미지 레이어 추가 · 파일에서 바로 삽입" onClick={()=>directImageInput.current?.click()}><FileImage size={16}/></IconButton>
                 </div>
               </div>
               <input className="layer-search" aria-label="레이어 검색" placeholder="레이어 검색" value={layerSearch} onChange={e=>setLayerSearch(e.target.value)}/>
@@ -1952,21 +1951,6 @@ export default function App() {
           <input ref={frameInput} type="file" hidden aria-label="프레임에 사진 넣기"
             accept="image/png,image/webp,image/jpeg,image/avif,image/heic,image/heif"
             onChange={e=>{const file=e.target.files?.[0],target=frameTarget.current;e.target.value="";frameTarget.current=null;if(file&&target)void replaceLayerPhoto(file,target);}}/>
-          <input
-            ref={layerInput}
-            type="file"
-            accept=".png,.webp,.jpg,.jpeg,.svg"
-            multiple
-            hidden
-            onChange={(e) => {
-              void registerAssets(
-                Array.from(e.target.files ?? []),
-                "append",
-                true,
-              );
-              e.target.value = "";
-            }}
-          />
           <div className="panel-resize-handle right-edge" role="separator" aria-label="왼쪽 패널 너비 조절" aria-orientation="vertical" onPointerDown={e=>resizeSide(e,"left")}/>
         </aside>
         <main className="workspace artboard-workspace">
@@ -2019,7 +2003,7 @@ export default function App() {
           </div>
           <div ref={viewport} className={`canvas-viewport artboard-viewport${canvasOver?" asset-drag-over":""}${tool==="hand"||spacePan?" hand-tool":""}${isPanning?" panning":""}`} aria-label="멀티 프레임 캔버스"
             onPointerDownCapture={panStart} onPointerMoveCapture={panMove} onPointerUpCapture={panEnd} onPointerCancelCapture={panEnd}
-            onDragOver={e=>{if(e.dataTransfer.types.includes("Files")||e.dataTransfer.types.includes(ASSET_DRAG_TYPE)){e.preventDefault();e.dataTransfer.dropEffect="copy";setCanvasOver(true);}}}
+            onDragOver={e=>{if(e.dataTransfer.types.includes("Files")||e.dataTransfer.types.includes(ASSET_DRAG_TYPE)||e.dataTransfer.types.includes("text/html")||e.dataTransfer.types.includes("text/uri-list")){e.preventDefault();e.dataTransfer.dropEffect="copy";setCanvasOver(true);}}}
             onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setCanvasOver(false);}}
             onDrop={e=>void dropOnCanvas(e)}
             onPointerDown={e=>{if(e.target===e.currentTarget||(e.target as HTMLElement).classList.contains("artboard-stage"))selectElement(null);}}>
