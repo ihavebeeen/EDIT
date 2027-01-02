@@ -54,6 +54,7 @@ type Props = {
   selection?: Selection;
   selectedLayerIds?: string[];
   handlers?: CanvasHandlers;
+  textSelection?: {kind:"field"|"layer";id:string;range:TextRange}|null;
 };
 type Guide = { axis: "x" | "y"; pos: number };
 type Bounds = { x: number; y: number; w: number; h: number };
@@ -64,15 +65,30 @@ const editableMode = (() => {
 })();
 const clamp = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
-function paintText(el: HTMLElement, text: string, marks?: TextMark[]) {
-  el.replaceChildren(...textRuns(text, marks).map(run => {
-    if (!run.color && !run.fontWeight) return document.createTextNode(run.text);
-    const span = document.createElement("span");
-    span.textContent = run.text;
-    if (run.color) span.style.color = run.color;
-    if (run.fontWeight) span.style.fontWeight = String(run.fontWeight);
-    return span;
-  }));
+/** Inline runs share the editor's base style; selection highlighting is display-only. */
+function paintText(el:HTMLElement,text:string,marks?:TextMark[],range?:TextRange|null,baseSize?:number,baseUnderline=false){
+  const active=range?.text===text&&range.end>range.start?range:null;
+  const underlineOverride=!!marks?.some(m=>m.underline!==undefined);
+  const nodes:Node[]=[];
+  for(const run of textRuns(text,marks)){
+    const points=[...new Set([run.start,run.end,...(active?[active.start,active.end].filter(n=>n>run.start&&n<run.end):[])])].sort((a,b)=>a-b);
+    for(let i=0;i<points.length-1;i++){
+      const start=points[i],end=points[i+1],highlight=!!active&&start>=active.start&&end<=active.end;
+      const css=textCSS(run);
+      if(run.fontSize!==undefined)css.fontSize=baseSize?(run.fontSize/baseSize)+"em":run.fontSize+"px";
+      if(run.letterSpacing!==undefined)css.letterSpacing=run.letterSpacing+"px";
+      if(underlineOverride)css.textDecoration=(run.underline??baseUnderline)?"underline":"none";
+      const styled=Object.values(css).some(v=>v!==undefined)||highlight;
+      if(!styled){nodes.push(document.createTextNode(text.slice(start,end)));continue;}
+      const span=document.createElement("span");span.textContent=text.slice(start,end);
+      Object.assign(span.style,Object.fromEntries(Object.entries(css).filter(([,v])=>v!==undefined)));
+      if(highlight)span.className="retained-text-selection";
+      // A stable hook for inspection/export parity; it never changes the document text.
+      if(run.fontSize!==undefined)span.dataset.fontSize=String(run.fontSize);
+      nodes.push(span);
+    }
+  }
+  el.replaceChildren(...nodes);
 }
 function selectedRange(el: HTMLElement): TextRange | null {
   const selection = window.getSelection();
@@ -98,14 +114,13 @@ function selectedRange(el: HTMLElement): TextRange | null {
   }
   return { start: offset(range.startContainer, range.startOffset), end: offset(range.endContainer, range.endOffset), text: el.innerText.replace(/\r/g,"") };
 }
-function useTextPaint(text: string, marks: TextMark[] | undefined, editable: boolean) {
-  const ref = useRef<HTMLDivElement>(null);
-  const composing = useRef(false);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el && document.activeElement !== el) paintText(el, text, marks);
-  }, [text, marks, editable]);
-  return { ref, composing };
+function useTextPaint(text:string,marks:TextMark[]|undefined,editable:boolean,range?:TextRange|null,baseSize?:number,baseUnderline=false) {
+  const ref=useRef<HTMLDivElement>(null),composing=useRef(false);
+  useLayoutEffect(()=>{
+    const el=ref.current;
+    if(el&&document.activeElement!==el)paintText(el,text,marks,range,baseSize,baseUnderline);
+  },[text,marks,editable,range,baseSize,baseUnderline]);
+  return {ref,composing};
 }
 function fitText(el: HTMLElement, cap: number, enabled: boolean, minimum=1) {
   cap = Math.max(1, Math.round(cap));
@@ -141,6 +156,7 @@ function TextField({
   typography,
   marks,
   box,
+  range,
 }: {
   field: Field;
   text: string;
@@ -153,10 +169,11 @@ function TextField({
   typography?: Partial<TextStyle>;
   marks?: TextMark[];
   box?: FieldBox;
+  range?: TextRange|null;
 }) {
   const editable = interactive && !!handlers;
-  const { ref, composing } = useTextPaint(text, marks, editable);
-  useEffect(()=>{void ensureFontStyles(typography?.fontFamily).catch(console.warn);},[typography?.fontFamily]);
+  const { ref, composing } = useTextPaint(text, marks, editable, range, undefined, !!typography?.underline);
+  useEffect(()=>{void Promise.all([ensureFontStyles(typography?.fontFamily),...(marks??[]).map(m=>ensureFontStyles(m.fontFamily))]).catch(console.warn);},[typography?.fontFamily,marks]);
   const remember = () => {
     const range = ref.current && selectedRange(ref.current);
     if (range) handlers?.textRange({ kind: "field", id: field }, range);
@@ -182,7 +199,7 @@ function TextField({
         (!text ? " field-empty" : "")
       }
       data-element={field}
-      style={{ transform: "translate(" + offset.x + "px," + offset.y + "px)", ...textCSS(typography), ...(box?.width?{width:box.width,maxWidth:"none"}:{}), ...(box?.height?{height:box.height}:{}) }}
+      style={{ transform: "translate(" + offset.x + "px," + offset.y + "px)", ...textCSS(typography), ...(marks?.some(m=>m.underline!==undefined)?{textDecoration:"none"}:{}), ...(box?.width?{width:box.width,maxWidth:"none"}:{}), ...(box?.height?{height:box.height}:{}) }}
       onPointerDown={(e) => {
         if (editable) {
           e.stopPropagation();
@@ -225,7 +242,7 @@ function TextField({
           if (editable && ref.current) {
             const next = ref.current.innerText.replace(/\r/g, "");
             if (next !== text) input(ref.current);
-            paintText(ref.current, next, rebaseMarks(text, next, marks));
+            paintText(ref.current, next, rebaseMarks(text, next, marks), range, undefined, !!typography?.underline);
             handlers.end();
           }
         }}
@@ -262,12 +279,12 @@ function TextField({
     </div>
   );
 }
-function FreeText({ layer, interactive, selected, handlers }: {
-  layer: TextLayer; interactive: boolean; selected: boolean; handlers?: CanvasHandlers;
+function FreeText({ layer, interactive, selected, handlers, range }: {
+  layer: TextLayer; interactive: boolean; selected: boolean; handlers?: CanvasHandlers; range?:TextRange|null;
 }) {
   const [editing, setEditing] = useState(false);
   const editable = interactive && selected && !layer.locked && editing;
-  const { ref, composing } = useTextPaint(layer.text, layer.marks, editable);
+  const { ref, composing } = useTextPaint(layer.text, layer.marks, editable, range, layer.textStyle.fontSize, layer.textStyle.underline);
   const report = useRef(handlers?.fitResult);
   report.current = handlers?.fitResult;
   useLayoutEffect(() => {
@@ -279,10 +296,10 @@ function FreeText({ layer, interactive, selected, handlers }: {
     };
     measure();
     // Load the selected family before the final fit, not the fallback metrics.
-    void ensureFontStyles(layer.textStyle.fontFamily).then(async()=>{
+    void Promise.all([ensureFontStyles(layer.textStyle.fontFamily),...(layer.marks??[]).map(m=>ensureFontStyles(m.fontFamily))]).then(async()=>{
       const el=ref.current;if(!el||cancelled)return;
       const css=getComputedStyle(el);
-      await document.fonts.load(css.fontWeight+" "+css.fontSize+" "+css.fontFamily,layer.text||"한글");
+      await Promise.all([document.fonts.load(css.fontWeight+" "+css.fontSize+" "+css.fontFamily,layer.text||"한글"),...Array.from(el.querySelectorAll("span")).map(span=>{const c=getComputedStyle(span);return document.fonts.load(c.fontWeight+" "+c.fontSize+" "+c.fontFamily,span.textContent||"한글");})]);
       await document.fonts.ready;
       measure();
     }).catch(console.warn);
@@ -307,7 +324,7 @@ function FreeText({ layer, interactive, selected, handlers }: {
   return <div
     ref={ref}
     className={"free-text-content" + (editable ? " editing" : "")}
-    style={{ ...textCSS(layer.textStyle), opacity: layer.opacity, transform: layer.flipX||layer.flipY?`scale(${layer.flipX?-1:1}, ${layer.flipY?-1:1})`:undefined }}
+    style={{ ...textCSS(layer.textStyle), ...(layer.marks?.some(m=>m.underline!==undefined)?{textDecoration:"none"}:{}), opacity: layer.opacity, transform: layer.flipX||layer.flipY?`scale(${layer.flipX?-1:1}, ${layer.flipY?-1:1})`:undefined }}
     aria-label={editable ? "자유 텍스트 직접 편집" : undefined}
     role={editable ? "textbox" : undefined}
     contentEditable={editable ? editableMode : false}
@@ -322,7 +339,7 @@ function FreeText({ layer, interactive, selected, handlers }: {
       if (ref.current) {
         const text = ref.current.innerText.replace(/\r/g, "");
         if (text !== layer.text) input(ref.current);
-        paintText(ref.current, text, rebaseMarks(layer.text, text, layer.marks));
+        paintText(ref.current, text, rebaseMarks(layer.text, text, layer.marks), range, layer.textStyle.fontSize, layer.textStyle.underline);
       }
       handlers?.end(); setEditing(false);
     } : undefined}
@@ -338,7 +355,7 @@ function FreeText({ layer, interactive, selected, handlers }: {
 const MemoTextField = memo(TextField);
 const MemoFreeText = memo(FreeText, (a, b) => {
   const x = a.layer, y = b.layer;
-  return a.interactive === b.interactive && a.selected === b.selected && a.handlers === b.handlers &&
+  return a.interactive === b.interactive && a.selected === b.selected && a.handlers === b.handlers && a.range===b.range &&
     x.id === y.id && x.text === y.text && x.marks === y.marks && x.textStyle === y.textStyle &&
     x.width === y.width && x.height === y.height && x.autoFit === y.autoFit && x.minAutoFontSize === y.minAutoFontSize &&
     x.opacity === y.opacity && x.locked === y.locked && x.flipX === y.flipX && x.flipY === y.flipY;
@@ -353,6 +370,7 @@ function SlideCanvas({
   selection = null,
   selectedLayerIds,
   handlers,
+  textSelection,
 }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const [snapGuides, updateSnapGuides] = useState<Guide[]>([]);
@@ -618,6 +636,7 @@ function SlideCanvas({
       list={layout === "list" && id === "body"}
       typography={slide.fieldStyles?.[id]}
       marks={slide.fieldMarks?.[id]}
+      range={textSelection?.kind==="field"&&textSelection.id===id?textSelection.range:null}
       box={slide.fieldBoxes?.[id]}
     />
   );
@@ -738,7 +757,7 @@ function SlideCanvas({
           onDoubleClick={interactive&&l.kind!=="shape"&&l.kind!=="text"&&l.frame&&!l.locked ? e=>{e.stopPropagation();handlers?.replacePhotoFrame?.(l.id);} : undefined}
         >
           {l.kind === "text" ? (
-            <MemoFreeText layer={l} interactive={interactive} selected={isSelected("layer", l.id)&&!(selectedLayerIds&&selectedLayerIds.length>1)} handlers={handlers} />
+            <MemoFreeText layer={l} interactive={interactive} selected={isSelected("layer", l.id)&&!(selectedLayerIds&&selectedLayerIds.length>1)} handlers={handlers} range={textSelection?.kind==="layer"&&textSelection.id===l.id?textSelection.range:null}/>
           ) : l.kind === "shape" ? (
             <div className="shape-layer-content" style={{transform:l.flipX||l.flipY?`scale(${l.flipX?-1:1}, ${l.flipY?-1:1})`:undefined}}>
               <ShapeGraphic width={l.width} height={l.height} props={l.shape} opacity={l.opacity}/>

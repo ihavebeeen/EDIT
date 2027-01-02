@@ -23,6 +23,7 @@ import {
   defaultCrop,
   legacyCrop,
   baseTextStyle,
+  characterStyleKeys,
   isImageLayer,
   type TextStyle,
   type TextLayer,
@@ -30,7 +31,7 @@ import {
   type AlignTarget,
 } from "../types/schema";
 import { fitShape, shapeDefaults } from "../lib/shapeGeometry";
-import { formatRange, rebaseMarks } from "../lib/richText";
+import { formatRange, rebaseMarks, clearCharacterOverrides, splitTextStyle } from "../lib/richText";
 import { reflowOpinionSlide, opinionPhoto, pauseOpinionLayout, replaceOpinionPhoto, hasOpinionSlots } from "../lib/opinionLayout";
 const rounded = (n: number) => Math.round(n);
 const roundedAngle = (n:number) => Math.round(n*100)/100;
@@ -254,6 +255,27 @@ export const setTextAutoFit = (d: Draft, id: string, layerId: string, autoFit: b
   change(d, id, s => ({ ...s, floating: s.floating.map(l => l.kind === "text" && l.id === layerId && !l.locked && !l.hidden ? { ...l, autoFit } : l) }));
 export const updateFieldStyle = (d: Draft, id: string, field: Field, patch: Partial<TextStyle> | null): Draft =>
   change(d, id, s => ({ ...s, fieldStyles: { ...s.fieldStyles, [field]: patch === null ? undefined : { ...s.fieldStyles?.[field], ...patch } } }));
+/** Inspector style edits use the selected character range, or the whole layer when no range is selected. */
+export const editTextLayerStyle=(d:Draft,id:string,layerId:string,patch:Partial<TextStyle>,range?:{start:number;end:number;text:string}|null):Draft=>
+  change(d,id,s=>{
+    const target=s.floating.find(l=>l.id===layerId);
+    if(target?.kind!=="text"||target.locked||target.hidden)return s;
+    const {run,whole}=splitTextStyle(patch);
+    const partial=!!range&&range.text===target.text&&range.end>range.start&&(range.start>0||range.end<target.text.length);
+    const marks=partial?formatRange(target.text,target.marks,range!.start,range!.end,run):clearCharacterOverrides(target.text,target.marks,patch);
+    const next={...s,floating:s.floating.map(l=>l.id===layerId?{...target,marks,textStyle:{...target.textStyle,...(partial?whole:patch)}}:l)};
+    return target.opinionRole?reflowOpinionSlide(next,d.height):next;
+  });
+export const editFieldStyle=(d:Draft,id:string,field:Field,patch:Partial<TextStyle>|null,range?:{start:number;end:number;text:string}|null):Draft=>
+  change(d,id,s=>{
+    const text=s.content[field],marks=s.fieldMarks?.[field];
+    const partial=!!range&&range.text===text&&range.end>range.start&&(range.start>0||range.end<text.length);
+    if(partial){
+      const {run,whole}=patch===null?{run:Object.fromEntries(characterStyleKeys.map(k=>[k,null])) as TextMarkPatch,whole:{}}:splitTextStyle(patch);
+      return {...s,fieldMarks:{...s.fieldMarks,[field]:formatRange(text,marks,range!.start,range!.end,run)},fieldStyles:{...s.fieldStyles,[field]:{...s.fieldStyles?.[field],...whole}}};
+    }
+    return {...s,fieldMarks:{...s.fieldMarks,[field]:clearCharacterOverrides(text,marks,patch)},fieldStyles:{...s.fieldStyles,[field]:patch===null?undefined:{...s.fieldStyles?.[field],...patch}}};
+  });
 export const pasteLayer = (d: Draft, id: string, layer: FloatingElement, newId: string, media?: Media): Draft =>
   addFloatingElement(media ? addMedia(d, [media]) : d, id, { ...structuredClone(layer), id: newId, opinionRole:undefined, x: layer.x + 24, y: layer.y + 24, locked: false, hidden: false });
 export const duplicateLayer = (d: Draft, id: string, layerId: string, newId = uid()): Draft => {

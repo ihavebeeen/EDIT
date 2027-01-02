@@ -12,7 +12,7 @@ async function hex(label,v,expected,key="Enter"){
   const f=field(label+" HEX");
   await f.fill(v);await f.press(key);
   assert.equal(await f.inputValue(),expected);
-  assert.equal(await field(label).inputValue(),expected.toLowerCase());
+  assert.equal(await field(label).locator("i").evaluate(e=>e.style.background),await f.evaluate((e)=>{const x=document.createElement("span");x.style.background=e.value;return x.style.background;}));
 }
 async function columns(name){
  const result=await right.evaluate(el=>{
@@ -54,12 +54,14 @@ try {
  await hex("빠른 글자색","#3A648C","#3A648C");
  const last=frames.first().locator(".free-text-content").last();
  assert.equal(await last.evaluate(e=>getComputedStyle(e).color),"rgb(58, 100, 140)");
- await field("빠른 글자색").fill("#654321");
+ await field("빠른 글자색").click();
+ const popup=page.getByRole("dialog",{name:"빠른 글자색 색상 편집"});await popup.waitFor();
+ await popup.getByLabel("빠른 글자색 팝오버 HEX",{exact:true}).fill("#654321");await popup.getByLabel("빠른 글자색 팝오버 HEX",{exact:true}).press("Enter");
+ await popup.getByRole("button",{name:"색상 편집 닫기"}).click();
  assert.equal(await field("빠른 글자색 HEX").inputValue(),"#654321");
  await columns("text");
  await typography.scrollIntoViewIfNeeded();await shot("02-text");
- // All color field variants including partial text and photo/shape.
- await hex("선택 색상","ccbbaa","#CCBBAA");
+ // All color field variants including photo and shape.
  await dock.getByRole("button",{name:"사진 프레임 추가",exact:true}).click();
  await field("프레임 배경색 HEX").waitFor();await columns("photo");
  await hex("프레임 배경색","AA7733","#AA7733");await hex("프레임 테두리색","334455","#334455");

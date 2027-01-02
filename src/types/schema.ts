@@ -135,8 +135,11 @@ export type TextStyle = {
   italic: boolean;
   underline: boolean;
 };
-export type TextMark = { start: number; end: number; color?: string; fontWeight?: number };
-export type TextMarkPatch = { color?: string | null; fontWeight?: number | null };
+export const characterStyleKeys = ["fontFamily","fontSize","fontWeight","color","letterSpacing","lineHeight","italic","underline"] as const;
+export type CharacterStyleKey = (typeof characterStyleKeys)[number];
+export type CharacterStyle = Pick<TextStyle, CharacterStyleKey>;
+export type TextMark = { start: number; end: number } & Partial<CharacterStyle>;
+export type TextMarkPatch = { [K in CharacterStyleKey]?: CharacterStyle[K] | null };
 export type TextRange = { start: number; end: number; text: string };
 export type TextLayer = LayerGeometry & {
   kind: "text";

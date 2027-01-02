@@ -1,0 +1,34 @@
+name: Color Range QA
+on:
+  push:
+    branches: [codex/color-range-qa]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.57.0
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 >/tmp/preview.log 2>&1 &
+          for n in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          node tests/range_style_model.mjs
+          node tests/color_range_browser.mjs
+          node tests/hex_inspector_browser.mjs
+          node tests/scrub_inspector_browser.mjs
+          node tests/compact_inspector_browser.mjs
+          node tests/multiframe_browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: color-range-screenshots
+          path: browser-qa/
