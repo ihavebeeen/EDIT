@@ -3110,3 +3110,15 @@ html { -webkit-text-size-adjust: 100%; }
 
 .ai-panel .modal-actions {position:sticky;top:48px;z-index:4;background:var(--panel);padding:8px 0;}
 .ai-review-detail {scroll-margin-top:104px;}
+
+/* Render review is a workspace, not a thumbnail hidden below the JSON form. */
+.modal:has(.ai-gallery-mode){width:min(1260px,100%);max-height:94dvh;}
+.ai-review-results{display:flex;flex-direction:column;gap:12px;scroll-margin-top:128px;}
+.ai-gallery-controls{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--muted);font-size:12px;}
+.ai-gallery-controls select{font:inherit;margin-left:6px;border:1px solid var(--line);background:var(--surface);padding:5px 8px;border-radius:5px;color:inherit;}
+.ai-gallery-mode .ai-review-page{padding:6px;gap:6px;}
+.ai-gallery-mode .ai-review-page img{max-height:none;object-fit:contain;}
+.ai-gallery-mode .ai-review-inspection{grid-template-columns:minmax(0,1.4fr) minmax(230px,1fr);}
+.ai-gallery-mode .ai-review-inspection>img{max-width:540px;justify-self:center;}
+.ai-workflow-actions{flex-wrap:wrap;}
+@media(max-width:640px){.modal:has(.ai-gallery-mode){width:100%;max-height:95dvh;}.ai-gallery-mode .ai-review-inspection{grid-template-columns:1fr;}.ai-gallery-controls{flex-wrap:wrap;}.ai-review-results{scroll-margin-top:150px;}}

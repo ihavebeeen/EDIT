@@ -30,6 +30,7 @@ import {
   type TextMarkPatch,
   type AlignTarget,
 } from "../types/schema";
+import { focusCrop } from "../lib/smartCrop";
 import { fitShape, shapeDefaults } from "../lib/shapeGeometry";
 import { formatRange, rebaseMarks, clearCharacterOverrides, splitTextStyle } from "../lib/richText";
 import { reflowOpinionSlide, opinionPhoto, pauseOpinionLayout, replaceOpinionPhoto, hasOpinionSlots } from "../lib/opinionLayout";
@@ -175,7 +176,7 @@ export const addFloatingElement = (
 ) =>
   change(d, id, (s) => ({
     ...s,
-    floating: [...s.floating, normalize(element)],
+    floating: [...s.floating, normalize(isImageLayer(element)&&!element.photoEffects?{...element,photoEffects:d.media.find(m=>m.id===element.assetId)?.photoEffects}:element)],
   }));
 export const updateFloatingElement = (
   d: Draft,
@@ -330,7 +331,7 @@ export const updatePhoto = (d: Draft, id: string, p: Partial<Photo>) =>
     photo: {
       ...s.photo,
       ...(p.assetId!==undefined&&p.assetId!==s.photo.assetId&&!("originalAssetId" in p)?{originalAssetId:undefined}:{}),
-      ...(p.assetId!==undefined&&p.assetId!==s.photo.assetId&&!("photoEffects" in p)?{photoEffects:undefined}:{}),
+      ...(p.assetId!==undefined&&p.assetId!==s.photo.assetId&&!("photoEffects" in p)?{photoEffects:d.media.find(m=>m.id===p.assetId)?.photoEffects}:{}),
       ...p,
       x: Math.max(0, Math.min(100, rounded(p.x ?? s.photo.x))),
       y: Math.max(0, Math.min(100, rounded(p.y ?? s.photo.y))),
@@ -479,12 +480,8 @@ export function placeAsset(
   return addFloatingElement(
     addMedia(d, [
       {
-        id: m.id,
-        name: m.name,
-        type: m.type,
-        width: m.width,
-        height: m.height,
-        source: "asset",
+        ...m,
+        source: m.source,
       },
     ]),
     slideId,
@@ -498,7 +495,8 @@ export function placeAsset(
       height,
       rotation: 0,
       opacity: 1,
-      crop: { ...defaultCrop },
+      crop: focusCrop(m,width,height,{...defaultCrop}),
+      photoEffects:m.photoEffects,
     },
   );
 }
@@ -507,5 +505,5 @@ export function placeAsset(
 export const replaceImageLayer = (d: Draft, slideId: string, layerId: string, media: Media): Draft =>
   change(addMedia(d,[media]),slideId,s=>replaceOpinionPhoto(s,layerId,media,d.height)??({...s,floating:s.floating.map(l=>
     l.id===layerId&&isImageLayer(l)&&!l.locked&&!l.hidden
-      ? {...l,assetId:media.id,photoEffects:undefined,originalAssetId:undefined,originalFrame:undefined,originalMask:undefined,crop:{...defaultCrop,fit:l.frame?.cutout?"contain":"cover"},sourceRegion:undefined} : l
+      ? {...l,assetId:media.id,photoEffects:media.photoEffects,originalAssetId:undefined,originalFrame:undefined,originalMask:undefined,crop:focusCrop(media,l.width,l.height,{...(l.crop??defaultCrop),fit:l.frame?.cutout?"contain":l.crop?.fit??"cover",zoom:1,x:50,y:50}),sourceRegion:undefined} : l
   )}));

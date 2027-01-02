@@ -28,3 +28,17 @@ const w=41,h=41,src=new Uint8ClampedArray(w*h*4);src[(20*w+20)*4+3]=255;
 const out=dilateAlpha(src,w,h,5,"#f91880");const alpha=(x,y)=>out[(y*w+x)*4+3];
 assert.equal(alpha(20,20),255);assert(alpha(24,20)>200);assert.equal(alpha(26,20),0);assert.equal(alpha(25,25),0);assert.equal(out[(20*w+20)*4],249);assert.equal(src[(20*w+20)*4+3],255);
 console.log("PASS: 12 pages in 12 nested commands, 355-command atomic batch, named media and layers, precise stacking, thin shape, alpha contour.");
+// Quality workflow regression: effect variants remain editable when reused.
+const {focusCrop,chosenFocus}=load("src/lib/smartCrop.ts"),{safeTextRepairs}=load("src/lib/reviewRepairs.ts"),{newEffect}=load("src/lib/imageEffects.ts");
+const raw={id:"raw",name:"original.png",type:"image/png",width:1000,height:600,focus:{x:.85,y:.5,kind:"selection"}},recipe={sourceAssetId:"raw",steps:[newEffect("manga","fx1")]};
+const variant={...raw,id:"fx",name:"original-effect.png",photoEffects:recipe};
+const q=newDraft();q.media=[raw,variant];
+const qp=buildPlan({version:1,commands:[{op:"add_slide",layout:"freeform",layers:[{op:"add_asset",assetName:variant.name,name:"reused",geometry:{x:50,y:50,width:400,height:600}},{op:"add_text",name:"body",text:"Original copy preserved",geometry:{x:60,y:720,width:920,height:50},style:{fontSize:38},autoFit:false}]}]},q,catalog,"r");
+const qs=qp.next.slides[1],reused=qs.floating.find(l=>l.name==="reused"),body=qs.floating.find(l=>l.name==="body");
+assert.deepEqual(reused.photoEffects,recipe);assert(qp.assetIds.includes("raw"));assert.equal(reused.crop.x,100);
+assert.equal(focusCrop(raw,400,600,{x:50,y:50,zoom:1,fit:"contain"}).x,50);assert.deepEqual(chosenFocus({x:700,y:0,width:200,height:200},1000,600),{x:.8,y:1/6,kind:"selection"});
+const repair=safeTextRepairs(qp.next,[{id:qs.id,index:2,issues:[{kind:"overflow",layerId:body.id,requiredHeight:116}]}]);
+assert.equal(repair.summaries.length,1);assert.equal(repair.next.slides[1].floating.find(l=>l.id===body.id).height,124);assert.equal(body.height,50);assert.equal(repair.next.slides[1].floating.find(l=>l.id===body.id).text,body.text);
+const blocked={...qp.next,slides:qp.next.slides.map(s=>s.id===qs.id?{...s,floating:[...s.floating,{...body,id:"obstacle",y:790,height:120}]}:s)};
+assert.equal(safeTextRepairs(blocked,[{id:qs.id,index:2,issues:[{kind:"overflow",layerId:body.id,requiredHeight:116}]}]).summaries.length,0);
+console.log("PASS: reusable effect metadata, selected subject focus, focal crop, guarded non-destructive overflow repair");

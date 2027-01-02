@@ -1,3 +1,4 @@
+import {focusCrop} from "./smartCrop";
 import { opinionPhoto } from "./opinionLayout";
 import * as cmd from "../store/commands";
 import { blankSlide, layouts, shapeKinds, fontFamilies, uid, isImageLayer, type AssetCatalog, type Draft, type Slide, type Field, type FloatingElement, type Layout, type ShapeKind, type TextMarkPatch, type TextStyle, type SlideStyle, type ShapeProps, type LayerPatch, type Photo, type AlignTarget, type AlphaOutline } from "../types/schema";
@@ -45,8 +46,8 @@ set_field_style: slide, field, style (null이면 초기화); offset_field: slide
 emphasize: slide, field 또는 layer, phrase (정확히 일치), occurrence? (1부터 시작; 생략 시 모두), style (fontFamily/fontSize/fontWeight/color/letterSpacing/lineHeight/italic/underline, null로 해제)
 add_layers: slide, layers (add_text/add_shape/add_asset 배열; slide 생략)
 add_text: slide, text, geometry?, style?, autoFit?, minAutoFontSize?, name?; add_shape: slide, kind, geometry?, shape?, name?
-add_asset: slide, assetId 또는 assetName (정확한 고유 이름), geometry?, name?, outline?
-replace_asset: slide, layer, assetId 또는 assetName (기존 프레임 유지); set_outline: slide, layer, outline (null로 제거 또는 {width,color,offsetX,offsetY})
+add_asset: slide, assetId 또는 assetName (정확한 고유 이름), geometry?, name?, outline?, smartCrop? (true: 사진의 저장된 중심을 cover 배치에 맞춤; 명시 crop 우선)
+smart_crop: slide, layer (기존 사진 프레임에서 중심 자동 크롭); replace_asset: slide, layer, assetId 또는 assetName (기존 프레임 유지); set_outline: slide, layer, outline (null로 제거 또는 {width,color,offsetX,offsetY})
 move_layer: slide, layer, to (1=맨 뒤); rename_layer: slide, layer, name
 stack_layers: slide, layers (ID/이름/순서 배열), gap, x?, y? (배열 순서대로 위에서 아래로 배치)
 set_layer: slide, layer, geometry; set_text: slide, layer, text?, style?, autoFit?, minAutoFontSize?; set_shape: slide, layer, shape
@@ -103,7 +104,7 @@ export function buildPlan(raw: unknown, base: Draft, catalog: AssetCatalog, revi
         const all=[...new Map([...catalog.assets.filter(a=>a.visible),...d.media].map(a=>[a.id,a])).values()];
         const matches=name!==undefined?all.filter(a=>a.name.toLowerCase()===str(name,"assetName",500).toLowerCase()):all.filter(a=>a.id===str(ref,"assetId",200));
         if(matches.length!==1)return bad(matches.length?"에셋 이름이 중복됩니다. ID를 사용하세요: "+String(name):"등록 이미지가 없습니다: "+String(ref??name));
-        assetIds.add(matches[0].id);return matches[0];
+        assetIds.add(matches[0].id);if(matches[0].photoEffects?.sourceAssetId)assetIds.add(matches[0].photoEffects.sourceAssetId);return matches[0];
       };
       if(op==="add_slide"){
         allow("after","layout","content","style","layers"); if(d.slides.length>=100)bad("슬라이드 최대 100장");
@@ -139,9 +140,11 @@ export function buildPlan(raw: unknown, base: Draft, catalog: AssetCatalog, revi
         const t=s();if(t.floating.length>=100)bad("레이어 최대 100개");const id=uid();
         if(op==="add_text"){allow("slide","text","geometry","style","autoFit","minAutoFontSize","name");d=cmd.addTextLayer(d,t.id,id);d=cmd.updateTextLayer(d,t.id,id,str(c.text,"text"),c.style===undefined?undefined:patch(c.style,textRules,"style"));if(c.autoFit!==undefined||c.minAutoFontSize!==undefined)d=cmd.setTextAutoFit(d,t.id,id,c.autoFit===undefined?true:bool(c.autoFit,"autoFit"),c.minAutoFontSize===undefined?undefined:int(c.minAutoFontSize,8,240,"minAutoFontSize"));}
         else if(op==="add_shape"){allow("slide","kind","geometry","shape","name");d=cmd.addShape(d,t.id,enumeration(c.kind,shapeKinds,"kind"),id);if(c.shape!==undefined)d=cmd.updateShapeProps(d,t.id,id,patch(c.shape,shapeRules,"shape"));}
-        else{allow("slide","assetId","assetName","geometry","name","outline");const media=m(c.assetId,c.assetName);d=cmd.placeAsset(d,t.id,media,id);if(c.outline!==undefined)d=cmd.updateFloatingElement(d,t.id,id,{outline:outline(c.outline)});}
+        else{allow("slide","assetId","assetName","geometry","name","outline","smartCrop");const media=m(c.assetId,c.assetName);d=cmd.placeAsset(d,t.id,media,id);if(c.outline!==undefined)d=cmd.updateFloatingElement(d,t.id,id,{outline:outline(c.outline)});}
         if(c.name!==undefined)d=cmd.updateFloatingElement(d,t.id,id,{name:str(c.name,"name",160)});
         if(c.geometry!==undefined){const ns=slideOf(d,t.id);d=applyGeometry(d,ns,layerOf(ns,id),c.geometry);}
+        if(op==="add_asset"&&!(c.geometry&&"crop" in obj(c.geometry,"geometry"))&&(c.smartCrop===undefined||bool(c.smartCrop,"smartCrop"))){const l=layerOf(slideOf(d,t.id),id);if(isImageLayer(l)){const media=d.media.find(m=>m.id===l.assetId);if(media)d=cmd.updateFloatingElement(d,t.id,id,{crop:focusCrop(media,l.width,l.height,l.crop??{x:50,y:50,zoom:1,fit:"cover"})});}}
+      }else if(op==="smart_crop"){allow("slide","layer");const t=s(),l=editableLayer(t,c.layer);if(!isImageLayer(l))bad("사진 레이어만 가능");else{const media=d.media.find(m=>m.id===l.assetId);if(!media?.focus)bad("사진 중심 정보가 없습니다. 속성에서 사진 중심 자동 크롭을 실행하세요.");else d=cmd.updateFloatingElement(d,t.id,l.id,{crop:focusCrop(media,l.width,l.height,{x:50,y:50,zoom:1,fit:"cover"})});}
       }else if(op==="move_layer"){allow("slide","layer","to");const t=s(),l=editableLayer(t,c.layer);d=cmd.moveFloatingElementTo(d,t.id,l.id,int(c.to,1,t.floating.length,"to")-1);
       }else if(op==="rename_layer"){allow("slide","layer","name");const t=s(),l=editableLayer(t,c.layer);d=cmd.updateFloatingElement(d,t.id,l.id,{name:str(c.name,"name",160)});
       }else if(op==="replace_asset"){allow("slide","layer","assetId","assetName");const t=s(),l=editableLayer(t,c.layer);if(!isImageLayer(l))bad("사진 레이어가 아닙니다.");d=cmd.replaceImageLayer(d,t.id,l.id,m(c.assetId,c.assetName));
@@ -149,7 +152,7 @@ export function buildPlan(raw: unknown, base: Draft, catalog: AssetCatalog, revi
       }else if(op==="stack_layers"){allow("slide","layers","gap","x","y");const t=s();if(!Array.isArray(c.layers)||c.layers.length<1||c.layers.length>100)bad("layers는 1–100개 배열입니다.");const ls=(c.layers as unknown[]).map(ref=>editableLayer(t,ref));if(new Set(ls.map(l=>l.id)).size!==ls.length)bad("중복 레이어입니다.");const gap=int(c.gap,0,500,"gap");let y=c.y===undefined?ls[0].y:int(c.y,-2880,2880,"y");const x=c.x===undefined?undefined:int(c.x,-2160,2160,"x");for(const l of ls){d=cmd.updateFloatingElement(d,t.id,l.id,{y,...(x===undefined?{}:{x})});y+=l.height+gap;}
       }else if(op==="set_photo"){
         allow("slide","assetId","crop");const t=s();const media=c.assetId===null?null:m(c.assetId);
-        if(media&&!d.media.some(x=>x.id===media.id))d=cmd.addMedia(d,[{id:media.id,name:media.name,type:media.type,width:media.width,height:media.height,source:"asset"}]);
+        if(media&&!d.media.some(x=>x.id===media.id))d=cmd.addMedia(d,[media]);
         const p=c.crop===undefined?{}:patch<Partial<Photo>>(c.crop,{x:n(0,100),y:n(0,100),zoom:n(1,5),flipX:bool,flipY:bool},"crop");
         const opinion=opinionPhoto(t);
         if(t.opinionLayout&&opinion){
@@ -185,5 +188,5 @@ export function editorState(d:Draft,revision:string,catalog:AssetCatalog,selecte
 export function searchAssets(catalog:AssetCatalog,query:string,media:Draft["media"]=[]) {
   const q=query.trim().toLowerCase();
   const entries=[...media.map(a=>({...a,category:"현재 초안",path:""})),...catalog.assets.filter(a=>a.visible)];
-  return [...new Map(entries.reverse().map(a=>[a.id,a])).values()].reverse().filter(a=>!q||[a.name,a.category,a.path].some(s=>s.toLowerCase().includes(q))).slice(0,500).map(({id,name,category,width,height})=>({id,name,category,width,height}));
+  return [...new Map(entries.reverse().map(a=>[a.id,a])).values()].reverse().filter(a=>!q||[a.name,a.category,a.path].some(s=>s.toLowerCase().includes(q))).slice(0,500).map(({id,name,category,width,height,focus,photoEffects})=>({id,name,category,width,height,focus,photoEffects}));
 }

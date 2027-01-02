@@ -1,3 +1,4 @@
+import type {ImageFocus} from "../lib/smartCrop";
 import type {PhotoEffectState} from "../lib/imageEffects";
 export const layouts = [
   "cover",
@@ -222,6 +223,9 @@ export interface Media {
   name: string;
   type: string;
   source?: "asset";
+  /** Derivation metadata travels with reusable media, not just its first layer. */
+  photoEffects?: PhotoEffectState;
+  focus?: ImageFocus;
   width: number;
   height: number;
 }
@@ -288,8 +292,11 @@ export const newDraft = (name = "제목 없는 초안"): Draft => ({
 export function migrateDraft(
   raw: Omit<Draft, "version"> & { version: 1 | 2 },
 ): Draft {
+  const recipes = new Map<string, PhotoEffectState>();
+  for(const s of raw.slides){if(s.photo.assetId&&s.photo.photoEffects)recipes.set(s.photo.assetId,s.photo.photoEffects);for(const l of s.floating)if(isImageLayer(l)&&l.photoEffects)recipes.set(l.assetId,l.photoEffects);}
   return {
     ...raw,
+    media:raw.media.map(m=>m.photoEffects||!recipes.has(m.id)?m:{...m,photoEffects:recipes.get(m.id)}),
     version: 2,
     slides: raw.slides.map((s) => ({
       ...s,

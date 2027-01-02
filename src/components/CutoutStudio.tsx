@@ -10,7 +10,7 @@ type Candidate={score:number;alpha:Uint8Array};
 type MaskResult={width:number;height:number;candidates:Candidate[]};
 export type CutoutSource={url:string;name:string};
 type Effect="original"|"mono"|"halftone";
-export type CutoutPair={foreground:File;background:File;original:File;bounds:{x:number;y:number;width:number;height:number};replace:boolean};
+export type CutoutPair={foreground:File;background:File;original:File;bounds:{x:number;y:number;width:number;height:number};subjectBounds:{x:number;y:number;width:number;height:number};replace:boolean};
 export type CutoutAvailability={subject:boolean;background:boolean;version:number};
 export type CutoutOutputs={subject:File;mode:"replace"|"new";pair?:CutoutPair};
 export type CutoutHandle={outputs:()=>Promise<CutoutOutputs>};
@@ -174,7 +174,7 @@ export default function CutoutStudio({ref,source,canReplace=false,onApply,canTri
     const base=loaded.name.replace(/\.[^.]+$/,""),fg=composePhoto(loaded,mask,choice,trimPair,feather,"original");
     const src=canvas(loaded.width,loaded.height);src.getContext("2d")!.drawImage(loaded.image,0,0,loaded.width,loaded.height);
     const [a,b,o]=await Promise.all([imageBlob(fg),imageBlob(background),imageBlob(src)]);
-    return {foreground:new File([a],base+"-인물.png",{type:"image/png"}),background:new File([b],base+"-복원배경.png",{type:"image/png"}),original:new File([o],base+"-원본.png",{type:"image/png"}),bounds:rect,replace};
+    return {foreground:new File([a],base+"-인물.png",{type:"image/png"}),background:new File([b],base+"-복원배경.png",{type:"image/png"}),original:new File([o],base+"-원본.png",{type:"image/png"}),bounds:rect,subjectBounds:cropBounds(choice.alpha,mask.width,mask.height,loaded.width,loaded.height,true,feather)??rect,replace};
   }
   async function applyPair(){
     if(!canApply||!background)return;setApplying(true);setDetail("");

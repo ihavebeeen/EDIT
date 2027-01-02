@@ -231,6 +231,7 @@ export default function App() {
     [privateCloudReady, setPrivateCloudReady] = useState(false),
     [canvasOver, setCanvasOver] = useState(false),
     [storageBlocked, setStorageBlocked] = useState(false),
+    [aiStartTab,setAiStartTab]=useState<"plan"|"review">("plan"),
     [modal, setModal] = useState<"script" | "drafts" | "export" | "ai" | "templates" | "cloud" | "composition" | "batch" | "save-template" | null>(()=>new URLSearchParams(window.location.search).get("connect")==="1" ? "cloud" : null),
     [script, setScript] = useState(""),
     [draftList, setDraftList] = useState<Draft[]>([]),
@@ -977,8 +978,7 @@ export default function App() {
           id: uid(),
           name: file.name,
           type: file.type,
-          width: size.width,
-          height: size.height,
+          ...size,
         };
         await db.saveBlob(m.id, file);
         next[m.id] = URL.createObjectURL(file);
@@ -1058,6 +1058,7 @@ export default function App() {
       cmd.addFloatingElement(d, target, {
         id,
         assetId: m.id,
+        photoEffects:m.photoEffects,
         x: Math.round((1080 - w) / 2),
         y: Math.round((d.height - h) / 2),
         width: w,
@@ -1144,6 +1145,7 @@ export default function App() {
     if(file){const {imageDimensions}=await import("./lib/imageDimensions");media={id:uid(),name:file.name,type:"image/png",...await imageDimensions(file)};await db.saveBlob(media.id,file);}
     check();
     const normalized=normalizeEffects(steps),effect:PhotoEffectState|undefined=normalized.length?{sourceAssetId:target.sourceAssetId,steps:normalized}:undefined;
+    if(media)media={...media,photoEffects:effect};
     if(activeEffects(normalized).length&&!media)throw Error("효과 이미지 생성에 실패했습니다.");
     if(media&&file)changeUrls({...urlsRef.current,[media.id]:URL.createObjectURL(file)});
     end();mutate(d=>applyEffectState(media?cmd.addMedia(d,[media]):d,target,media?.id??target.sourceAssetId,effect));
@@ -1167,7 +1169,7 @@ export default function App() {
     const current=draftRef.current;if(!current)return;const slideId=slide.id;
     const selectedImage=selectedLayer&&isImageLayer(selectedLayer)?selectedLayer:undefined;
     const assetId=media?.id??selectedImage?.assetId??(selection?.kind==="photo"?slide.photo.assetId:undefined);
-    const metadata=media?undefined:selectedImage?.photoEffects??(selection?.kind==="photo"?slide.photo.photoEffects:undefined);
+    const metadata=media?media.photoEffects:selectedImage?.photoEffects??(selection?.kind==="photo"?slide.photo.photoEffects:undefined);
     const sourceId=metadata?.sourceAssetId??assetId;
     const selectedMedia=media??draft.media.find(m=>m.id===sourceId)??draft.media.find(m=>m.id===assetId);
     const replace=!media&&assetId&&sourceId?(selectedImage&&!selectedImage.locked&&!selectedImage.hidden?{kind:"layer" as const,id:selectedImage.id,assetId,sourceAssetId:sourceId}:selection?.kind==="photo"?{kind:"photo" as const,id:undefined,assetId,sourceAssetId:sourceId}:undefined):undefined;
@@ -1183,6 +1185,15 @@ export default function App() {
       end();setCutoutTarget({initialTab,canTrimPair,photoGeometry,draftId:current.id,slideId,slideNumber:index+1,source,replace});
       setEffectTarget(replace&&source&&sourceId?{draftId:current.id,slideId,kind:replace.kind,id:replace.id,assetId:replace.assetId,sourceAssetId:sourceId,source}:null);
     }catch(e){toast(e instanceof Error?e.message:"사진을 열지 못했습니다.");}
+  }
+  async function smartCropSelected(){
+    if(!draft||!slide||!selectedLayer||!isImageLayer(selectedLayer)||!selectedLayer.assetId)return;
+    const selected=selectedLayer,slideId=slide.id,draftId=draft.id;
+    try{let media=draft.media.find(m=>m.id===selected.assetId);if(!media?.focus){const blob=await db.getBlob(selected.assetId)??await db.getAssetBlob(selected.assetId);if(!blob)throw Error("사진 원본을 찾지 못했습니다.");const {imageDimensions}=await import("./lib/imageDimensions");const size=await imageDimensions(blob);media={id:selected.assetId,name:media?.name??"사진",type:blob.type,...media,...size};}
+      if(!media.focus)throw Error("사진에서 중심을 찾지 못했습니다.");if(draftRef.current?.id!==draftId)return;const live=draftRef.current.slides.find(s=>s.id===slideId)?.floating.find(l=>l.id===selected.id);if(!live||!isImageLayer(live)||live.assetId!==selected.assetId)return;
+      const {focusCrop}=await import("./lib/smartCrop");const crop=focusCrop(media,live.width,live.height,{...(live.crop??legacyCrop),fit:"cover",zoom:1});
+      mutate(d=>cmd.updateFloatingElement({...d,media:d.media.map(m=>m.id===media!.id?{...m,focus:media!.focus}:m)},slideId,selected.id,{crop}));toast("사진 중심에 맞춰 크롭했습니다. 필요하면 직접 조정하세요.");
+    }catch(e){toast(e instanceof Error?e.message:"자동 크롭 실패");}
   }
   function restoreOriginal(){
     if(!slide)return;
@@ -1200,7 +1211,9 @@ export default function App() {
     if(activeEffects(steps).length&&!commit?.file)throw Error("효과 이미지 생성에 실패했습니다.");
     const original=await persist(raw),output=commit?.file&&activeEffects(steps).length?await persist(commit.file):original;
     const records=output===original?[original]:[original,output];
-    return {media:output.media,records,photoEffects:steps.length?{sourceAssetId:original.media.id,steps}:undefined};
+    const photoEffects=steps.length?{sourceAssetId:original.media.id,steps}:undefined;
+    if(output!==original)output.media={...output.media,photoEffects,focus:original.media.focus};
+    return {media:output.media,records,photoEffects};
   }
   async function saveStudioOriginal(steps:EffectStep[],file:File|undefined,source:EffectSource,newSource?:File){
     const target=cutoutTarget,current=draftRef.current;if(!target||!current||current.id!==target.draftId)throw Error("초안이 변경되었습니다.");
@@ -1250,6 +1263,7 @@ export default function App() {
     if(replace&&(replace.kind==="layer"?sourceLayer?.assetId:sourcePage.photo.assetId)!==replace.assetId)throw Error("원본 사진이 변경되었습니다.");
     if(replace?.kind==="photo"&&!target.photoGeometry)throw Error("사진 위치를 찾지 못했습니다. 새 레이어 추가를 선택하세요.");
     const foregroundId=uid(),backgroundId=sourceLayer?.id??uid(),name=pair.background.name.replace(/-복원배경\.png$/,"");
+    const {chosenFocus}=await import("./lib/smartCrop");const focus=chosenFocus(pair.subjectBounds,bg.media.width,bg.media.height);
     const mediaW=bg.media.width,mediaH=bg.media.height,ratio=Math.min(1,760/mediaW,Math.min(current.height*.72,900)/mediaH);
     const bw=mediaW*ratio,bh=mediaH*ratio;
     const base:ImageLayer=sourceLayer??(replace?.kind==="photo"?{id:backgroundId,kind:"image",assetId:bg.media.id,...target.photoGeometry!,rotation:0,opacity:1,flipX:sourcePage.photo.flipX,flipY:sourcePage.photo.flipY,crop:{fit:"cover",x:sourcePage.photo.x,y:sourcePage.photo.y,zoom:sourcePage.photo.zoom}}:{id:backgroundId,kind:"image",assetId:bg.media.id,x:(1080-bw)/2,y:(current.height-bh)/2,width:bw,height:bh,rotation:0,opacity:1,lockAspect:true,crop:{fit:"contain",x:50,y:50,zoom:1}});
@@ -1266,7 +1280,7 @@ export default function App() {
       foreground.crop={fit:"contain",x:50,y:50,zoom:1};
     }
     changeUrls({...urlsRef.current,...Object.fromEntries(entries.map(e=>[e.media.id,URL.createObjectURL(e.file)]))});
-    end();mutate(d=>{const next=cmd.addMedia(d,entries.map(e=>e.media));return {...next,slides:next.slides.map(s=>s.id!==slideId?s:sourceLayer?{...s,floating:s.floating.flatMap(l=>l.id===sourceLayer.id?[background,foreground]:[l])}:replace?.kind==="photo"?{...s,photo:{...s.photo,assetId:bg.media.id,photoEffects:bg.photoEffects,originalAssetId:s.photo.originalAssetId??replace.sourceAssetId??replace.assetId},floating:[foreground,...s.floating]}:{...s,floating:[...s.floating,background,foreground]})};});
+    end();mutate(d=>{const next=cmd.addMedia(d,entries.map(e=>e.media));const sourceId=replace?.sourceAssetId??replace?.assetId??original?.media.id;return {...next,media:next.media.map(m=>m.id===sourceId?{...m,focus}:m),slides:next.slides.map(s=>s.id!==slideId?s:sourceLayer?{...s,floating:s.floating.flatMap(l=>l.id===sourceLayer.id?[background,foreground]:[l])}:replace?.kind==="photo"?{...s,photo:{...s.photo,assetId:bg.media.id,photoEffects:bg.photoEffects,originalAssetId:s.photo.originalAssetId??replace.sourceAssetId??replace.assetId},floating:[foreground,...s.floating]}:{...s,floating:[...s.floating,background,foreground]})};});
     closeImageEditor();selectFrameElement(slideId,{kind:"layer",id:foregroundId});setMobilePane("properties");toast("인물과 복원 배경을 분리했습니다. 각각 이동하고 편집할 수 있습니다.");
   }
   function moveLayerTo(id:string,position:number) {
@@ -1565,8 +1579,9 @@ export default function App() {
   }
   function summarizeAi({base,plan}:{base:Draft;plan:PlanPreview}):PreviewInfo {
     const old=new Map(base.slides.map(s=>[s.id,JSON.stringify(s)]));
-    const changed=plan.next.slides.filter((s,i)=>base.height!==plan.next.height||base.slides[i]?.id!==s.id||old.get(s.id)!==JSON.stringify(s)).length+base.slides.filter(s=>!plan.next.slides.some(n=>n.id===s.id)).length;
-    return {commands:plan.summaries,before:base.slides.length,after:plan.next.slides.length,changed};
+    const added=plan.next.slides.filter(s=>!old.has(s.id)).length,removed=base.slides.filter(s=>!plan.next.slides.some(n=>n.id===s.id)).length;
+    const changed=plan.next.slides.filter(s=>old.has(s.id)&&(base.height!==plan.next.height||old.get(s.id)!==JSON.stringify(s))).length;
+    return {commands:plan.summaries,before:base.slides.length,after:plan.next.slides.length,changed,added,removed};
   }
   async function commitAiPlan(prepared:{base:Draft;plan:PlanPreview}, guard=()=>true) {
     const {base,plan}=prepared;
@@ -1789,7 +1804,7 @@ export default function App() {
             <Redo2 size={19} />
           </IconButton>
         </div>
-        <button className="button secondary ai-top-button" onClick={()=>{aiPreviewRef.current=null;setModal("ai");}} title="AI 편집 명령 및 MCP 연결">
+        <button className="button secondary ai-top-button" onClick={()=>{aiPreviewRef.current=null;setAiStartTab("plan");setModal("ai");}} title="AI 편집 명령 및 MCP 연결">
           <Sparkles size={16}/> AI 명령 {mcpBridge.status==="연결됨"&&<span className="ai-connected-dot" title={mcpBridge.status}/>}
         </button>
         <button
@@ -2075,6 +2090,7 @@ export default function App() {
               <div className="workspace-tool-group" aria-label="페이지 도구">
               <IconButton title="템플릿 선택" onClick={()=>openTemplateGallery("all",!!defaultThemeRef(draft))}><LayoutTemplate size={19}/></IconButton>
               <IconButton title="구도 검토" onClick={()=>setModal("composition")}><ScanLine size={18}/></IconButton>
+              <IconButton title="전체 시안 검수" onClick={()=>{aiPreviewRef.current=null;setAiStartTab("review");setModal("ai");}}><Grid2X2 size={16}/></IconButton>
               </div>
               <div className="workspace-tool-group workspace-view-tools" aria-label="보기 도구">
               <select className="workspace-view-select" aria-label="캔버스 보기" value={viewMode} onChange={e=>{setViewMode(e.target.value as typeof viewMode);setSeamless(false);setZoomMode(e.target.value==="strip"?"overview":"all");}}><option value="strip">가로 배열</option><option value="grid">격자 배열</option><option value="free">자유 배치</option></select>
@@ -2222,7 +2238,7 @@ export default function App() {
                       </div>
                     </Section></div>
                     {isImageLayer(selectedLayer)&&selectedLayer.assetId&&!selectedLayer.locked&&!selectedLayer.hidden&&<Section title="이미지 효과 · 분리">{effectsControl(selectedLayer.photoEffects)}</Section>}
-                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="원본 · 크롭">{selectedLayer.originalAssetId&&<button className="button secondary full" onClick={restoreOriginal}><RotateCcw size={14}/> 원본 사진 복원</button>}<button aria-pressed={cropLayer?.id===selectedLayer.id&&cropLayer.slideId===slide.id} className="button secondary full" onClick={()=>setCropLayer(v=>v?.slideId===slide.id&&v.id===selectedLayer.id?null:{slideId:slide.id,id:selectedLayer.id})}>{cropLayer?.id===selectedLayer.id?"크롭 편집 완료":"캔버스에서 크롭 편집"}</button></Section>}
+                    {isImageLayer(selectedLayer)&&selectedLayer.assetId&&<Section title="원본 · 크롭"><button className="button secondary full" onClick={()=>void smartCropSelected()}>사진 중심 자동 크롭</button>{selectedLayer.originalAssetId&&<button className="button secondary full" onClick={restoreOriginal}><RotateCcw size={14}/> 원본 사진 복원</button>}<button aria-pressed={cropLayer?.id===selectedLayer.id&&cropLayer.slideId===slide.id} className="button secondary full" onClick={()=>setCropLayer(v=>v?.slideId===slide.id&&v.id===selectedLayer.id?null:{slideId:slide.id,id:selectedLayer.id})}>{cropLayer?.id===selectedLayer.id?"크롭 편집 완료":"캔버스에서 크롭 편집"}</button></Section>}
                     {selectedLayer.kind === "text" ? <>
                       <TextInspector title="텍스트" value={layerType!.value} range={layerType!.range} mixed={layerType!.mixed} begin={begin} end={end} box extras={<>
                         <div className="inspector-property-row auto-fit-row">
@@ -2604,7 +2620,8 @@ export default function App() {
         </div>
       </Modal>}
       {modal === "ai" && <Modal title="AI 명령" onClose={closeModal} wide>
-        <AiCommandPanel bridge={mcpBridge}
+        <AiCommandPanel bridge={mcpBridge} initialTab={aiStartTab}
+          repair={async pages=>{const p=aiPreviewRef.current;if(!p||p.base!==draftRef.current)throw Error("초안이 변경되었습니다. 다시 검증하세요.");const {safeTextRepairs}=await import("./lib/reviewRepairs");const fixed=safeTextRepairs(p.plan.next,pages);if(!fixed.summaries.length)throw Error("다른 요소를 가리지 않고 자동으로 늘릴 수 있는 텍스트 박스가 없습니다. JSON 명령을 수정하세요.");p.plan={...p.plan,next:fixed.next,summaries:[...p.plan.summaries,...fixed.summaries]};return summarizeAi(p);}}
           preview={raw=>{const prepared=prepareAiPlan(raw);aiPreviewRef.current=prepared;return summarizeAi(prepared);}}
           apply={async()=>{const prepared=aiPreviewRef.current;if(!prepared)throw Error("먼저 명령을 검증하세요.");await commitAiPlan(prepared);aiPreviewRef.current=null;}}
           getState={()=>JSON.stringify({...editorState(draft,revisionRef.current,catalogRef.current,selectedId),assets:searchAssets(catalogRef.current,"",draft.media)},null,2)}
@@ -2612,7 +2629,7 @@ export default function App() {
             const prepared=usePlan?aiPreviewRef.current:null;
             if(usePlan&&(!prepared||prepared.base!==draftRef.current))throw Error("다시 명령을 검증하세요.");
             const d=prepared?.plan.next??draftRef.current!;const base=prepared?.base;
-            const ids=d.slides.filter((s,i)=>!base||base.height!==d.height||base.slides[i]!==s).map(s=>s.id);
+            const ids=d.slides.map(s=>s.id);
             const loaded:Record<string,string>={};
             try{
               for(const id of prepared?.plan.assetIds??[]){if(urlsRef.current[id])continue;const blob=await db.getBlob(id)??await db.getAssetBlob(id);if(blob)loaded[id]=URL.createObjectURL(blob);}
