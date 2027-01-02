@@ -1,0 +1,12 @@
+import {useEffect,useRef,useState} from "react";
+import {Search} from "lucide-react";
+import {fontOptions,fontInfo} from "../lib/textStyle";
+import {ensureFontStyles} from "../lib/fontLoader";
+import type {FontFamily} from "../types/schema";
+export default function FontPicker({label,value,onChange}:{label:string;value:FontFamily|"mixed";onChange:(v:FontFamily)=>void}){
+ const [open,setOpen]=useState(false),[query,setQuery]=useState(""),[recent,setRecent]=useState<FontFamily[]>(()=>{try{return JSON.parse(localStorage.getItem("carousel-font-recent")||"[]").filter((f:FontFamily)=>fontOptions.includes(f));}catch{return [];}}),root=useRef<HTMLDivElement>(null);
+ const select=(f:FontFamily)=>{const next=[f,...recent.filter(x=>x!==f)].slice(0,4);setRecent(next);try{localStorage.setItem("carousel-font-recent",JSON.stringify(next));}catch{}onChange(f);setOpen(false);};
+ useEffect(()=>{if(!open)return;for(const f of fontOptions)void ensureFontStyles(f).catch(()=>{});const outside=(e:PointerEvent)=>{if(e.target instanceof Node&&!root.current?.contains(e.target))setOpen(false);};document.addEventListener("pointerdown",outside,true);return()=>document.removeEventListener("pointerdown",outside,true);},[open]);
+ const ids=[...new Set([...recent,...fontOptions])].filter(f=>(fontInfo[f].name+" "+fontInfo[f].use).toLowerCase().includes(query.toLowerCase()));
+ return <div className="font-picker" ref={root}><select aria-label={label} value={value} onChange={e=>select(e.target.value as FontFamily)}>{value==="mixed"&&<option value="mixed" disabled>혼합</option>}{fontOptions.map(f=><option key={f} value={f}>{fontInfo[f].name}</option>)}</select><button type="button" title="글꼴 검색 및 미리보기" aria-label="글꼴 찾아보기" aria-expanded={open} onClick={()=>{setQuery("");setOpen(v=>!v);}}><Search size={14}/></button>{open&&<div className="font-search-panel" role="dialog" aria-label="글꼴 검색" onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();setOpen(false);}}}><input aria-label="글꼴 검색어" autoFocus placeholder="이름이나 용도 검색" value={query} onChange={e=>setQuery(e.target.value)}/><div className="font-search-options">{ids.map(f=><button key={f} type="button" aria-pressed={value===f} style={{fontFamily:fontInfo[f].stack}} onClick={()=>select(f)}>{fontInfo[f].name}<small>{fontInfo[f].use}{recent.includes(f)?" · 최근 사용":""}</small><span>한글 가나다 / Aa</span></button>)}{!ids.length&&<small>검색 결과가 없습니다.</small>}</div></div>}</div>;
+}

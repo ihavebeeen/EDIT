@@ -25,7 +25,7 @@ import ShapeGraphic from "./ShapeGraphic";
 import { textRuns, rebaseMarks } from "../lib/richText";
 import { ensureFontStyles } from "../lib/fontLoader";
 import { textCSS } from "../lib/textStyle";
-import { legacyCrop } from "../types/schema";
+import { legacyCrop, isImageLayer } from "../types/schema";
 import { validSourceRegion, photoClip, sourceWindow, photoFrameStyle } from "../lib/photoWindow";
 import { Move, ImagePlus } from "lucide-react";
 
@@ -42,6 +42,7 @@ export type CanvasHandlers = {
   textRange: (target: Exclude<Selection, { kind: "photo" } | null>, range: TextRange) => void;
   fitResult: (id: string, size: number, overflow: boolean) => void;
   photo: (x: number, y: number) => void;
+  enterCrop?: (id:string)=>void;
   replacePhotoFrame?: (id:string)=>void;
 };
 type Props = {
@@ -53,6 +54,7 @@ type Props = {
   guides?: boolean;
   selection?: Selection;
   selectedLayerIds?: string[];
+  cropLayerId?:string;
   handlers?: CanvasHandlers;
   textSelection?: {kind:"field"|"layer";id:string;range:TextRange}|null;
 };
@@ -369,6 +371,7 @@ function SlideCanvas({
   guides = false,
   selection = null,
   selectedLayerIds,
+  cropLayerId,
   handlers,
   textSelection,
 }: Props) {
@@ -519,6 +522,14 @@ function SlideCanvas({
     if(e.button!==0)return;
     const ids=handlers.pickLayer?handlers.pickLayer(l.id,e.shiftKey):(handlers.select({kind:"layer",id:l.id}),[l.id]);
     if(e.shiftKey){e.preventDefault();e.stopPropagation();return;}
+    if(cropLayerId===l.id&&isImageLayer(l)){
+      const crop=l.crop??legacyCrop,el=root.current?.querySelector<HTMLImageElement>('[data-element="'+l.id+'"] .layer-image-crop img');
+      const ratio=el&&el.naturalWidth&&el.naturalHeight?(crop.fit==="contain"?Math.min(l.width/el.naturalWidth,l.height/el.naturalHeight):Math.max(l.width/el.naturalWidth,l.height/el.naturalHeight)):1;
+      const wx=Math.max(1,(el?.naturalWidth||l.width)*ratio*crop.zoom-l.width),hy=Math.max(1,(el?.naturalHeight||l.height)*ratio*crop.zoom-l.height);
+      const angle=l.rotation*Math.PI/180,cos=Math.cos(angle),sin=Math.sin(angle);
+      drag(e,(dx,dy)=>handlers.layer(l.id,{crop:{...crop,x:clamp(crop.x-(dx*cos+dy*sin)*(l.flipX?-1:1)*100/wx,0,100),y:clamp(crop.y-(-dx*sin+dy*cos)*(l.flipY?-1:1)*100/hy,0,100)}}));
+      return;
+    }
     const group=slide.floating.filter(layer=>ids.includes(layer.id)&&!layer.locked&&!layer.hidden);
     if(group.length>1&&handlers.moveLayers){
       drag(e,(dx,dy)=>handlers.moveLayers?.(group.map(layer=>({id:layer.id,x:layer.x+dx,y:layer.y+dy}))));
@@ -743,7 +754,7 @@ function SlideCanvas({
           key={l.id}
           data-element={l.id}
           className={
-            "floating-layer" + (l.locked ? " layer-locked" : "") +
+            "floating-layer" + (cropLayerId===l.id?" cropping-layer":"") + (l.locked ? " layer-locked" : "") +
             (isSelected("layer", l.id) && !(selectedLayerIds&&selectedLayerIds.length>1) ? " element-selected" : selectedLayerIds?.includes(l.id)&&selectedLayerIds.length>1?" layer-multiselected":"")
           }
           style={{
@@ -754,7 +765,7 @@ function SlideCanvas({
             transform: "rotate(" + l.rotation + "deg)",
           }}
           onPointerDown={interactive ? (e) => moveLayer(e, l) : undefined}
-          onDoubleClick={interactive&&l.kind!=="shape"&&l.kind!=="text"&&l.frame&&!l.locked ? e=>{e.stopPropagation();handlers?.replacePhotoFrame?.(l.id);} : undefined}
+          onDoubleClick={interactive&&isImageLayer(l)&&!l.locked ? e=>{e.stopPropagation();if(urls[l.assetId])handlers?.enterCrop?.(l.id);else handlers?.replacePhotoFrame?.(l.id);} : undefined}
         >
           {l.kind === "text" ? (
             <MemoFreeText layer={l} interactive={interactive} selected={isSelected("layer", l.id)&&!(selectedLayerIds&&selectedLayerIds.length>1)} handlers={handlers} range={textSelection?.kind==="layer"&&textSelection.id===l.id?textSelection.range:null}/>
@@ -777,12 +788,13 @@ function SlideCanvas({
 
             </div>
           )}
-          {isSelected("layer",l.id)&&!(selectedLayerIds&&selectedLayerIds.length>1)&&!l.locked&&l.kind!=="shape"&&l.kind!=="text"&&l.frame&&
+          {isSelected("layer",l.id)&&!(selectedLayerIds&&selectedLayerIds.length>1)&&!l.locked&&l.kind!=="shape"&&l.kind!=="text"&&l.frame&&!urls[l.assetId]&&
             <button type="button" className="frame-photo-action" onPointerDown={e=>e.stopPropagation()}
               onClick={e=>{e.stopPropagation();handlers?.replacePhotoFrame?.(l.id);}}>
               <ImagePlus size={32}/>{l.assetId?"사진 바꾸기":"사진 넣기"}
             </button>}
-          {isSelected("layer", l.id) && !(selectedLayerIds&&selectedLayerIds.length>1) && !l.locked && (
+          {cropLayerId===l.id&&<span className="crop-mode-label">사진 위치 드래그 · Esc 완료</span>}
+          {cropLayerId!==l.id&&isSelected("layer", l.id) && !(selectedLayerIds&&selectedLayerIds.length>1) && !l.locked && (
             <>
               <div className="rotate-stem" />
               <button

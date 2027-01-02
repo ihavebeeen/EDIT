@@ -173,7 +173,7 @@ export function replaceOpinionPhoto(s:Slide,layerId:string,media:Media,H:Draft["
   if(!c||!p||p.id!==layerId||p.locked||p.hidden)return;
   const next={...c,photoAspect:aspect(media.width/media.height),sampleCrop:undefined};
   const fit=c.auto?opinionFit(c.variant):p.crop?.fit??"cover";
-  return reflowOpinionSlide({...s,opinionLayout:next,floating:s.floating.map(l=>l.id===layerId?{...p,assetId:media.id,crop:{...defaultCrop,fit},sourceRegion:undefined}:l)},H);
+  return reflowOpinionSlide({...s,opinionLayout:next,floating:s.floating.map(l=>l.id===layerId?{...p,assetId:media.id,originalAssetId:undefined,originalFrame:undefined,originalMask:undefined,crop:{...defaultCrop,fit},sourceRegion:undefined}:l)},H);
 }
 export function pauseOpinionLayout(s:Slide,layer?:FloatingElement):Slide {
   return s.opinionLayout?.auto&&(!layer||layer.opinionRole)?{...s,opinionLayout:{...s.opinionLayout,auto:false}}:s;
