@@ -20,6 +20,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - run: node tests/cutout_export_model.mjs
       - run: npm install --no-save --package-lock=false playwright@1.57.0 pngjs@7.0.0
       - run: npx playwright install --with-deps chromium
       - run: |

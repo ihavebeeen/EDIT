@@ -17,14 +17,26 @@ async function download(label,n){const event=page.waitForEvent('download',{timeo
 try{
  await page.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded'});await page.getByTitle('이미지 누끼 작업실',{exact:true}).click();await studio.waitFor();await shot('00-empty');
  for(const [name,x,y] of files){
-   await studio.locator('input[type=file]').setInputFiles('public/presets/opinion-v1/'+name+'.jpg');await ready();await click(x,y);await shot(name+'-mask');
+   await studio.locator('input[type=file]').setInputFiles('public/presets/opinion-v1/'+name+'.jpg');await ready();assert.equal(await studio.getByRole('button',{name:/포함/}).getAttribute('aria-pressed'),'true','Mode must reset when a new source is loaded');await click(x,y);await shot(name+'-mask');
    const count=await studio.locator('.cutout-candidates button').count();assert(count>=2);await studio.locator('.cutout-candidates button').nth(1).click();assert.equal(await studio.locator('.cutout-candidates button').nth(1).getAttribute('aria-pressed'),'true');await studio.locator('.cutout-candidates button').first().click();
    if(name==='station'){
      await studio.getByRole('button',{name:/제외/}).click();await click(.70,.52);assert.equal(await studio.locator('.cutout-point.negative').count(),1);
      await studio.getByRole('button',{name:/마지막 취소/}).click();await result();assert.equal(await studio.locator('.cutout-point.negative').count(),0);
+     // Edit actual SAM alpha, verify both erase and restore change real pixels and undo restores them.
+     const overlay=studio.locator('.cutout-mask');
+     const locatePixel=async(want)=>overlay.evaluate((c,v)=>{const a=c.getContext('2d').getImageData(0,0,c.width,c.height).data;for(let y=8;y<c.height-8;y++)for(let x=8;x<c.width-8;x++){if(a[(y*c.width+x)*4+3]===v)return {x,y,w:c.width,h:c.height};}throw Error('missing mask pixel '+v);},want);
+     const pixel=async(p)=>overlay.evaluate((c,q)=>c.getContext('2d').getImageData(q.x,q.y,1,1).data[3],p);
+     const solid=await locatePixel(255),clear=await locatePixel(0);
+     const drawAt=async(p)=>{const r=await stage.boundingBox();await stage.click({position:{x:(p.x+.5)*r.width/p.w,y:(p.y+.5)*r.height/p.h}});};
+     await studio.getByRole('button',{name:'지우기',exact:true}).click();await drawAt(solid);await page.waitForFunction(p=>document.querySelector('.cutout-mask').getContext('2d').getImageData(p.x,p.y,1,1).data[3]===0,solid);assert.equal(await pixel(solid),0);
+     await studio.getByRole('button',{name:'보정 취소',exact:true}).click();await page.waitForFunction(p=>document.querySelector('.cutout-mask').getContext('2d').getImageData(p.x,p.y,1,1).data[3]===255,solid);
+     await studio.getByRole('button',{name:'복원',exact:true}).click();await drawAt(clear);await page.waitForFunction(p=>document.querySelector('.cutout-mask').getContext('2d').getImageData(p.x,p.y,1,1).data[3]===255,clear);assert.equal(await pixel(clear),255);
+     await studio.getByRole('button',{name:'보정 초기화',exact:true}).click();await page.waitForFunction(p=>document.querySelector('.cutout-mask').getContext('2d').getImageData(p.x,p.y,1,1).data[3]===0,clear);
+     const fit=await stage.boundingBox();await studio.getByRole('button',{name:'누끼 확대',exact:true}).click();await page.waitForFunction(w=>document.querySelector('.cutout-image').getBoundingClientRect().width>w*1.4,fit.width);await studio.getByRole('button',{name:'누끼 화면 이동',exact:true}).click();await shot('station-zoom-refinement');await studio.getByRole('button',{name:'누끼 화면에 맞춤',exact:true}).click();await studio.getByRole('button',{name:'누끼 화면 이동',exact:true}).click();
+
    }
    await studio.getByRole('button',{name:'누끼 미리보기',exact:true}).click();await studio.locator('.cutout-result').waitFor();await shot(name+'-preview');
-   const trim=studio.getByRole('checkbox',{name:/투명 여백/});await trim.uncheck();const untrim=await download('투명 PNG 저장',name+'-full');await trim.check();const cropped=await download('투명 PNG 저장',name+'-trim');assert(cropped.w<=untrim.w&&cropped.h<=untrim.h&&cropped.total<=untrim.total);
+   const trim=studio.getByRole('checkbox',{name:/투명 여백/});await trim.uncheck();const untrim=await download('투명 PNG 저장',name+'-full');await trim.check();const cropped=await download('투명 PNG 저장',name+'-trim');assert(cropped.w<=untrim.w&&cropped.h<=untrim.h&&cropped.total<=untrim.total);const actual=await studio.locator('.cutout-result').evaluate(c=>({w:c.width,h:c.height}));assert.deepEqual(actual,{w:cropped.w,h:cropped.h},'Preview dimensions must match downloaded PNG');
  }
  for(const [w,h] of [[513,740],[375,812],[320,680]]){await page.setViewportSize({width:w,height:h});const dims=await studio.evaluate(e=>({window:innerWidth,document:document.documentElement.scrollWidth,header:e.querySelector('.cutout-header').scrollWidth,client:e.querySelector('.cutout-header').clientWidth}));console.log('mobile',w,dims);assert(dims.document===w&&dims.header<=dims.client+1,JSON.stringify(dims));await shot('mobile-'+w);}
  await page.setViewportSize({width:1440,height:960});await studio.getByRole('button',{name:/번 슬라이드에 추가/}).click();await studio.waitFor({state:'detached',timeout:30000});await page.locator('.selected-inspector-head').waitFor();assert.match(await page.locator('.selected-inspector-head').innerText(),/누끼/);
