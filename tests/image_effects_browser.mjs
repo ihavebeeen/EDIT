@@ -37,7 +37,7 @@ try{
  assert.equal(await page.locator(".editor-grid").evaluate(e=>e.inert),false);
  const viewportAfter=await page.locator(".canvas-viewport").evaluate(e=>[e.scrollLeft,e.scrollTop]);
  assert.deepEqual(viewportAfter,viewportBefore);
- await open();assert.equal(await modal.locator(".fx-preset").count(),15);await shot("01-effect-gallery");
+ await open();assert.equal(await modal.locator(".fx-preset").count(),16);await shot("01-effect-gallery");
  const outputs=new Set();
  for(const [label,name] of [["만화 망점","manga"],["CMYK 망점","cmyk"],["리소그래프","riso"],["RGB 색 분리","rgb"],["신문 인쇄","newsprint"],["1비트 디더","dither"]]){
    if(await modal.locator(".fx-stack-row").count())await btn("효과 모두 제거").click();

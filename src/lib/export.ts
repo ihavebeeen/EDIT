@@ -1,3 +1,4 @@
+import {waitForAlphaOutlines} from "./alphaOutline";
 import { ensureSlideFonts } from "./fontLoader";
 import { snapdom } from "@zumer/snapdom";
 import JSZip from "jszip";
@@ -49,12 +50,13 @@ export async function captureSlide(
   slide: Slide,
   height: number,
   urls: Record<string, string>,
-  scale: 1 | 2,
+  scale: .5 | 1 | 2,
   signal?: AbortSignal,
+  inspect?: (target:Element)=>void,
 ): Promise<Blob> {
   const check=()=>{if(signal?.aborted)throw new DOMException("내보내기 취소","AbortError");};check();
   const key = captureKey(slide, height, scale, urls);
-  const hit = lookup(slide, key);
+  const hit = inspect?undefined:lookup(slide, key);
   if (hit) { await document.fonts.ready; check(); return hit; }
   await ensureSlideFonts(slide);check();
   const host = document.createElement("div");
@@ -67,11 +69,12 @@ export async function captureSlide(
     );
     const target = host.firstElementChild!;
     await document.fonts.ready;
+    await waitForAlphaOutlines(target,signal);
     await Promise.all(
       Array.from(target.querySelectorAll("img"), (img) => img.decode()),
     );
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
-    check();const blob = await snapdom.toBlob(target, {
+    check();inspect?.(target);const blob = await snapdom.toBlob(target, {
       format: "png",
       scale,
       dpr: 1,

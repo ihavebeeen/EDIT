@@ -1,51 +1,66 @@
-import { useState } from "react";
+import { useEffect,useRef,useState } from "react";
 import { AI_PLAN_EXAMPLE, AI_COMMAND_GUIDE } from "../lib/aiCommands";
 import type { useMcpBridge } from "../lib/mcpBridge";
+import type {ReviewedPage} from "../lib/aiReview";
 
 export type PreviewInfo={commands:string[];before:number;after:number;changed:number};
-export default function AiCommandPanel({bridge,preview,apply,copyState,copyGuide}:{
+type ReviewProps={review:(plan:boolean,signal:AbortSignal,progress:(done:number,total:number)=>void)=>Promise<ReviewedPage[]>;getState:()=>string};
+function ReviewGallery({pages}:{pages:ReviewedPage[]}){
+  const [images,setImages]=useState<Record<string,string>>({}),[selected,setSelected]=useState<string>();
+  useEffect(()=>{const next=Object.fromEntries(pages.filter(p=>p.image).map(p=>[p.id,URL.createObjectURL(p.image!)]));setImages(next);setSelected(undefined);return()=>Object.values(next).forEach(u=>URL.revokeObjectURL(u));},[pages]);
+  const page=pages.find(p=>p.id===selected);
+  if(page)return <div className="ai-review-detail"><button className="button secondary" onClick={()=>setSelected(undefined)}>← 전체 보기</button>{images[page.id]&&<img src={images[page.id]} alt={page.index+"번 슬라이드"}/>}<strong>{page.index}번 · {page.issues.length?page.issues.length+"개 확인 필요":"감지된 문제 없음"}</strong>{page.issues.map((issue,i)=><p key={i}>{issue.layer} · {issue.message}{issue.requiredHeight?" (권장 높이 "+issue.requiredHeight+"px)":""}</p>)}</div>;
+  return <div className="ai-review-grid">{pages.map(p=><button key={p.id} className="ai-review-page" onClick={()=>setSelected(p.id)}>{images[p.id]?<img src={images[p.id]} alt={p.index+"번 슬라이드"}/>:<div className="ai-render-error">렌더링 실패</div>}<span>{p.index}번 · {p.issues.length?"확인 "+p.issues.length:"정상"}</span></button>)}</div>;
+}
+export default function AiCommandPanel({bridge,preview,apply,copyState,copyGuide,review,getState}:{
   bridge:ReturnType<typeof useMcpBridge>;
   preview:(raw:unknown)=>PreviewInfo;
   apply:()=>Promise<void>;
   copyState:()=>Promise<void>;
   copyGuide:()=>Promise<void>;
-}) {
-  const [tab,setTab]=useState<"plan"|"mcp">("plan");
-  const [input,setInput]=useState("");
-  const [token,setToken]=useState("");
-  const [result,setResult]=useState<PreviewInfo|null>(null);
-  const [error,setError]=useState("");
-  const [working,setWorking]=useState(false);
-  const [done,setDone]=useState("");
+}&ReviewProps) {
+  const [tab,setTab]=useState<"plan"|"review"|"mcp">("plan");
+  const [input,setInput]=useState(""),[token,setToken]=useState("");
+  const [result,setResult]=useState<PreviewInfo|null>(null),[pages,setPages]=useState<ReviewedPage[]>([]);
+  const [error,setError]=useState(""),[working,setWorking]=useState(false),[done,setDone]=useState(""),[progress,setProgress]=useState(""),[state,setState]=useState("");
+  const abort=useRef<AbortController|null>(null);
+  useEffect(()=>()=>abort.current?.abort(),[]);
   const run=async(fn:()=>Promise<void>,message:string)=>{setError("");setDone("");setWorking(true);try{await fn();setDone(message);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setWorking(false);}};
+  const runReview=(plan:boolean)=>void run(async()=>{const controller=new AbortController();abort.current=controller;setPages([]);setProgress("렌더링 준비 중…");try{setPages(await review(plan,controller.signal,(n,total)=>setProgress(`렌더링 ${n} / ${total}`)));}finally{setProgress("");abort.current=null;}},"시각 검수 완료");
+  const save=async(data:string,name:string)=>{const {download}=await import("../lib/export");download(new Blob([data],{type:"application/json"}),name);};
+  const report=()=>JSON.stringify(pages.map(({image,...p})=>p),null,2);
   return <div className="ai-panel">
-    <div className="segmented ai-tabs"><button className={tab==="plan"?"selected":""} onClick={()=>setTab("plan")}>JSON 명령</button><button className={tab==="mcp"?"selected":""} onClick={()=>setTab("mcp")}>MCP 연결</button></div>
+    <div className="segmented ai-tabs">{([["plan","JSON 명령"],["review","시각 검수"],["mcp","MCP 연결"]] as const).map(([k,label])=><button key={k} disabled={working} className={tab===k?"selected":""} onClick={()=>{setTab(k);setPages([]);setError("");setDone("");}}>{label}</button>)}</div>
     {tab==="plan"?<>
-      <p className="modal-desc">ChatGPT에서 편집 명령을 생성하고 붙여넣으세요. 검증 후 현재 초안에 한 번에 적용됩니다.</p>
+      <p className="modal-desc">여러 장과 레이어를 한 번에 생성·편집합니다. 검증한 명령은 현재 초안에 한 번에 적용되고 실행 취소할 수 있습니다.</p>
       <div className="ai-actions">
-        <button className="button secondary" disabled={working} onClick={()=>void run(copyState,"현재 초안 정보 복사 완료")}>현재 편집 상태 복사</button>
+        <button className="button secondary" disabled={working} onClick={()=>{try{setState(getState());}catch(e){setError(String(e));}}}>편집 상태 · 에셋 보기</button>
         <button className="button secondary" disabled={working} onClick={()=>void run(copyGuide,"명령 규격 복사 완료")}>AI 명령 규격 복사</button>
-        <button className="button secondary" onClick={()=>{setInput(AI_PLAN_EXAMPLE);setResult(null);setError("");setDone("");}}>예제 명령</button>
+        <button className="button secondary" disabled={working} onClick={()=>{setInput(AI_PLAN_EXAMPLE);setResult(null);setPages([]);setError("");setDone("");}}>예제 명령</button>
       </div>
-      <textarea className="ai-json" aria-label="AI 편집 명령 JSON" placeholder={'{ "version": 1, "commands": [...] }'} rows={10} value={input} onChange={e=>{setInput(e.target.value);setResult(null);setError("");setDone("");}}/>
+      {state&&<div className="ai-preview"><div className="ai-actions"><button className="button secondary" onClick={()=>void run(copyState,"편집 상태 복사 완료")}>복사</button><button className="button secondary" onClick={()=>void save(state,"editor-state.json")}>JSON 다운로드</button><button className="button secondary" onClick={()=>setState("")}>닫기</button></div><textarea className="ai-json" aria-label="현재 편집 상태 JSON" readOnly rows={7} value={state}/></div>}
+      <textarea className="ai-json" aria-label="AI 편집 명령 JSON" placeholder={'{ "version": 1, "commands": [...] }'} rows={8} disabled={working} value={input} onChange={e=>{setInput(e.target.value);setResult(null);setPages([]);setError("");setDone("");}}/>
       <details><summary>지원 명령 목록</summary><pre className="ai-guide">{AI_COMMAND_GUIDE}</pre></details>
-      {result&&<div className="ai-preview" aria-live="polite"><strong>검증 성공 · {result.commands.length}개 명령</strong><span>슬라이드 {result.before} → {result.after}장 · 변경 {result.changed}장</span><ol>{result.commands.map((c,i)=><li key={i}>{c.replace(/^\d+\. /,"")}</li>)}</ol></div>}
+      {result&&<div className="ai-preview" aria-live="polite"><strong>검증 성공 · {result.commands.length}개 명령</strong><span>슬라이드 {result.before} → {result.after}장 · 변경 {result.changed}장</span><details><summary>명령 상세</summary><ol>{result.commands.map((c,i)=><li key={i}>{c}</li>)}</ol></details></div>}
       <div className="modal-actions">
-        <button className="button secondary" disabled={!input.trim()||working} onClick={()=>{setError("");setDone("");setResult(null);try{setResult(preview(JSON.parse(input)));}catch(e){setError(e instanceof Error?e.message:String(e));}}}>명령 검증</button>
-        <button className="button primary" disabled={!result||working} onClick={()=>void run(async()=>{await apply();setResult(null);},"편집 명령 적용 완료 · 실행 취소 가능")}>편집 명령 적용</button>
+        <button className="button secondary" disabled={!input.trim()||working} onClick={()=>{setError("");setDone("");setResult(null);setPages([]);try{setResult(preview(JSON.parse(input)));}catch(e){setError(e instanceof Error?e.message:String(e));}}}>명령 검증</button>
+        <button className="button secondary" disabled={!result||working} onClick={()=>runReview(true)}>적용 전 렌더링</button>
+        <button className="button primary" disabled={!result||working} onClick={()=>void run(async()=>{await apply();setResult(null);setPages([]);},"편집 명령 적용 완료 · 실행 취소 가능")}>편집 명령 적용</button>
       </div>
+    </>:tab==="review"?<>
+      <p className="modal-desc">실제 PNG 출력과 같은 렌더러로 전체 슬라이드를 확인합니다. 텍스트 잘림·자동 축소·겹침·이미지 누락을 검사합니다.</p>
+      <button className="button primary" disabled={working} onClick={()=>runReview(false)}>현재 초안 렌더링 검수</button>
     </>:<>
-      <p className="modal-desc">PC에서 선택형 MCP 서버를 실행한 후 출력된 브라우저 연결 토큰을 입력하세요. 현재 브라우저의 초안과 등록 에셋 정보만 연결됩니다. 이미지 원본은 전송하지 않습니다.</p>
+      <p className="modal-desc">선택형 로컬 MCP 서버를 실행한 후 연결 토큰을 입력하세요. 초안과 에셋 정보만 연결됩니다. 이미지 원본은 전송하지 않습니다.</p>
       <label className="text-edit-row"><span>로컬 연결 토큰</span><input aria-label="MCP 연결 토큰" type="password" autoComplete="off" value={token} disabled={bridge.connected} onChange={e=>setToken(e.target.value)} placeholder="서버 터미널에 표시된 토큰"/></label>
-      <div className="ai-actions">
-        <button className="button primary" disabled={bridge.connected||token.trim().length<32} onClick={()=>{bridge.connect(token);setToken("");}}>MCP 서버 연결</button>
-        <button className="button secondary" disabled={!bridge.connected} onClick={bridge.disconnect}>MCP 연결 해제</button>
-      </div>
+      <div className="ai-actions"><button className="button primary" disabled={bridge.connected||token.trim().length<32} onClick={()=>{bridge.connect(token);setToken("");}}>MCP 서버 연결</button><button className="button secondary" disabled={!bridge.connected} onClick={bridge.disconnect}>MCP 연결 해제</button></div>
       <div className="ai-preview" aria-live="polite"><strong>{bridge.status}</strong><span>기본은 읽기 및 검증만 허용합니다.</span></div>
       <label className="ai-permission"><input type="checkbox" disabled={!bridge.connected||bridge.status!=="연결됨"} checked={bridge.autoApply} onChange={e=>bridge.setAutoApply(e.target.checked)}/> AI 편집 명령 자동 적용 허용</label>
-      <p className="layer-control-note">활성화하면 연동된 ChatGPT 도구가 현재 초안을 수정할 수 있습니다. 변경은 실행 취소할 수 있으며 연결을 해제하면 권한이 즉시 종료됩니다. 페이지를 새로고침하면 다시 연결해야 합니다.</p>
+      <label className="ai-permission"><input type="checkbox" disabled={!bridge.connected||bridge.status!=="연결됨"} checked={bridge.shareReview} onChange={e=>bridge.setShareReview(e.target.checked)}/> 렌더링 검수 이미지 공유 허용</label>
+      <p className="layer-control-note">검수 이미지는 요청한 슬라이드의 540px PNG만 공유됩니다. 원본 사진은 전송하지 않습니다. 연결 해제 시 권한이 즉시 종료됩니다. 페이지 새로고침 시 다시 연결해야 합니다.</p>
     </>}
-    {error&&<p className="ai-error" role="alert">{error}</p>}
-    {done&&<p className="ai-success" role="status">{done}</p>}
+    {progress&&<div className="ai-actions" role="status"><span>{progress}</span><button className="button secondary" onClick={()=>abort.current?.abort()}>취소</button></div>}
+    {pages.length>0&&tab!=="mcp"&&<><div className="ai-actions"><strong>{pages.length}장 · {pages.reduce((n,p)=>n+p.issues.length,0)}개 확인 항목</strong><button className="button secondary" onClick={()=>void save(report(),"carousel-review.json")}>검수 결과 JSON</button></div><ReviewGallery pages={pages}/></>}
+    {error&&<p className="ai-error" role="alert">{error}</p>}{done&&<p className="ai-success" role="status">{done}</p>}
   </div>;
 }

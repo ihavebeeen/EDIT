@@ -250,6 +250,7 @@ export default function App() {
     [leftCollapsed,setLeftCollapsed]=useState(false),
     [rightCollapsed,setRightCollapsed]=useState(false);
   const [multiIds,setMultiIds]=useState<string[]>([]);
+  const [gridColumnChoice,setGridColumnChoice]=useState(0);
   const [viewMode,setViewMode]=useState<"strip"|"grid"|"free">("strip");
   const [freePositions,setFreePositions]=useState<Record<string,{x:number;y:number}>>({});
   useEffect(()=>{if(!draft?.id)return;try{setFreePositions(JSON.parse(localStorage.getItem("carousel-frame-layout:"+draft.id)||"{}"));}catch{setFreePositions({});}},[draft?.id]);
@@ -508,7 +509,7 @@ export default function App() {
   const draftId = draft?.id, activeSlideId = slide?.id, slideCount=draft?.slides.length??0;
   const frameKey=JSON.stringify(draft?.slides.map(s=>s.id)??[]);
   const frameGap=seamless&&viewMode==="strip"?0:24;
-  const gridCols=Math.max(1,Math.ceil(Math.sqrt(slideCount)));
+  const gridCols=Math.max(1,Math.min(slideCount,gridColumnChoice||Math.ceil(Math.sqrt(slideCount))));
   const freePoint=(id:string,i:number)=>freePositions[id]??{x:(i%gridCols)*1140,y:Math.floor(i/gridCols)*((draft?.height??1350)+145)};
   const findFrame=useCallback((id:string)=>viewport.current?.querySelector<HTMLElement>(`[data-workspace-frame="${CSS.escape(id)}"]`),[]);
   function scrollFrameIntoView(id:string,center=false) {
@@ -522,7 +523,7 @@ export default function App() {
     const el=viewport.current, d=draftRef.current;
     if(!el||!d)return .23;
     const narrow=el.clientWidth<580;
-    const cols=Math.ceil(Math.sqrt(d.slides.length));
+    const cols=gridCols;
     const n=mode==="focus"?1:viewMode!=="strip"?cols:mode==="all"?d.slides.length:Math.min(d.slides.length,narrow?2:3);
     const rows=mode==="focus"||viewMode==="strip"?1:Math.ceil(d.slides.length/cols);
     const pad=narrow?24:48;
@@ -544,7 +545,7 @@ export default function App() {
     const resize=()=>{if(zoomMode!=="manual")setScale(calcFit(zoomMode));};
     resize();
     const ro=new ResizeObserver(resize);ro.observe(el);return()=>ro.disconnect();
-  },[draftId,draft?.height,slideCount,zoomMode,frameGap,viewMode]);
+  },[draftId,draft?.height,slideCount,zoomMode,frameGap,viewMode,gridCols]);
   useLayoutEffect(()=>{
     const el=viewport.current,anchor=zoomAnchor.current;
     if(el&&anchor){
@@ -1564,7 +1565,7 @@ export default function App() {
   }
   function summarizeAi({base,plan}:{base:Draft;plan:PlanPreview}):PreviewInfo {
     const old=new Map(base.slides.map(s=>[s.id,JSON.stringify(s)]));
-    const changed=plan.next.slides.filter(s=>old.get(s.id)!==JSON.stringify(s)).length+base.slides.filter(s=>!plan.next.slides.some(n=>n.id===s.id)).length;
+    const changed=plan.next.slides.filter(s=>base.height!==plan.next.height||old.get(s.id)!==JSON.stringify(s)).length+base.slides.filter(s=>!plan.next.slides.some(n=>n.id===s.id)).length;
     return {commands:plan.summaries,before:base.slides.length,after:plan.next.slides.length,changed};
   }
   async function commitAiPlan(prepared:{base:Draft;plan:PlanPreview}, guard=()=>true) {
@@ -1588,17 +1589,35 @@ export default function App() {
       toast("AI 편집 명령 "+plan.summaries.length+"개 적용 완료");
     }catch(e){Object.values(loaded).forEach(url=>URL.revokeObjectURL(url));throw e;}
   }
-  async function handleMcpJob(job:BridgeJob,canWrite:()=>boolean) {
+  async function handleMcpJob(job:BridgeJob,canWrite:()=>boolean,canShareImage:()=>boolean) {
     const base=draftRef.current;
     if(!base)throw Error("열린 초안이 없습니다.");
     if(job.action==="state")return {ok:true,...editorState(base,revisionRef.current,catalogRef.current,selectedId)};
     if(job.action==="assets"){
       if(typeof job.args.query!=="string")throw Error("검색어는 문자열이어야 합니다.");
-      return {ok:true,assets:searchAssets(catalogRef.current,job.args.query)};
+      return {ok:true,assets:searchAssets(catalogRef.current,job.args.query,base.media)};
     }
     if(job.action==="preview"){
       const p=prepareAiPlan(job.args.plan,true);
       return {ok:true,preview:summarizeAi(p),draftId:base.id,revision:revisionRef.current};
+    }
+    if(job.action==="review"){
+      const p=job.args.plan===undefined?null:prepareAiPlan(job.args.plan,true);
+      const target=p?.plan.next??base,index=job.args.slide;
+      if(typeof index!=="number"||!Number.isInteger(index)||index<1||index>target.slides.length)throw Error("슬라이드 번호를 확인하세요.");
+      const loaded:Record<string,string>={};
+      const controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),Math.max(0,job.deadline-Date.now()-1000));
+      try{
+        for(const id of p?.plan.assetIds??[]){if(urlsRef.current[id])continue;const blob=await db.getBlob(id)??await db.getAssetBlob(id);if(blob)loaded[id]=URL.createObjectURL(blob);}
+        const {reviewDraft}=await import("./lib/aiReview");
+        const [{image,...review}]=await reviewDraft(target,{...urlsRef.current,...loaded},[target.slides[index-1].id],controller.signal);
+        let png:string|undefined;
+        if(image&&canShareImage()){
+          const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=reject;reader.readAsDataURL(image);});
+          if(canShareImage())png=data;
+        }
+        return {ok:true,review,draftId:base.id,revision:revisionRef.current,...(png?{png}:{imageShared:false})};
+      }finally{clearTimeout(timer);Object.values(loaded).forEach(u=>URL.revokeObjectURL(u));}
     }
     if(job.action==="apply"){
       if(!canWrite())throw Error("편집기 AI 명령 > MCP 연결에서 자동 적용을 허용하거나 JSON 명령을 직접 검증 후 적용하세요.");
@@ -1715,7 +1734,7 @@ export default function App() {
   const docColors=[...new Set(draft.slides.flatMap(s=>[s.style.background,s.style.color,s.style.accent,...Object.values(s.fieldStyles??{}).map(f=>f?.color),...s.floating.flatMap(l=>l.kind==="text"?[l.textStyle.color,...(l.marks??[]).map(m=>m.color)]:l.kind==="shape"?[l.shape.fill,l.shape.stroke]:[])]).filter((c):c is string=>typeof c==="string"&&/^#[0-9a-f]{3,8}$/i.test(c)))].slice(0,28);
   return (<DocumentColors.Provider value={docColors}>
     <div className="app-shell studio-workspace">
-      <header className="topbar" inert={!!(cutoutTarget||effectTarget)}>
+      <header className="topbar" inert={!!(modal||cutoutTarget||effectTarget)}>
         <div className="brand">
           <div className="brand-logo">
             <Layers size={22} strokeWidth={2.3} />
@@ -1791,7 +1810,7 @@ export default function App() {
         </button>
         </div>
       </header>
-      <div className={`editor-grid multi-frame-grid mobile-pane-${mobilePane}${leftCollapsed?" navigator-collapsed":""}${rightCollapsed?" inspector-collapsed":""}`} style={{"--nav-width":leftWidth+"px","--prop-width":rightWidth+"px"} as CSSProperties} inert={!!(cutoutTarget||effectTarget)}>
+      <div className={`editor-grid multi-frame-grid mobile-pane-${mobilePane}${leftCollapsed?" navigator-collapsed":""}${rightCollapsed?" inspector-collapsed":""}`} style={{"--nav-width":leftWidth+"px","--prop-width":rightWidth+"px"} as CSSProperties} inert={!!(modal||cutoutTarget||effectTarget)}>
         <aside className={"left-panel navigator-panel navigator-"+leftTab} aria-label="슬라이드 및 레이어">
           <div className="panel-tabs navigator-tabs" aria-label="작업 탐색">
             <button className={leftTab!=="media"?"current":""} aria-pressed={leftTab!=="media"} onClick={()=>openLeft("slides")}><Layers size={15}/> 구성</button>
@@ -2059,6 +2078,7 @@ export default function App() {
               </div>
               <div className="workspace-tool-group workspace-view-tools" aria-label="보기 도구">
               <select className="workspace-view-select" aria-label="캔버스 보기" value={viewMode} onChange={e=>{setViewMode(e.target.value as typeof viewMode);setSeamless(false);setZoomMode(e.target.value==="strip"?"overview":"all");}}><option value="strip">가로 배열</option><option value="grid">격자 배열</option><option value="free">자유 배치</option></select>
+              {viewMode==="grid"&&<select className="workspace-view-select" aria-label="격자 열 수" value={gridColumnChoice} onChange={e=>setGridColumnChoice(Number(e.target.value))}><option value={0}>자동 열</option>{[2,3,4,5,6].map(n=><option key={n} value={n}>{n}열</option>)}</select>}
               <button
                 className={"button guide-button " + (guides ? "on" : "")}
                 aria-label="안전 가이드" aria-pressed={guides}
@@ -2230,6 +2250,14 @@ export default function App() {
                       />
                     ) : (
                       <Section title="사진 속성">
+                        <button className="button secondary full" aria-pressed={!!selectedLayer.outline} onClick={()=>layerChange(selectedLayer.id,{outline:selectedLayer.outline?null:{width:14,color:"#FFFFFF",offsetX:0,offsetY:0}})}>피사체 외곽선 · {selectedLayer.outline?"켜짐":"꺼짐"}</button>
+                        {selectedLayer.outline&&<>
+                          <Range label="외곽선 두께" unit="px" value={selectedLayer.outline.width} min={0} max={80} onChange={width=>layerChange(selectedLayer.id,{outline:{...selectedLayer.outline!,width}})} begin={begin} end={end}/>
+                          <ColorField label="외곽선 색" value={selectedLayer.outline.color} onChange={color=>layerChange(selectedLayer.id,{outline:{...selectedLayer.outline!,color}})} begin={begin} end={end}/>
+                          <Range label="외곽선 X" unit="px" value={selectedLayer.outline.offsetX} min={-120} max={120} onChange={offsetX=>layerChange(selectedLayer.id,{outline:{...selectedLayer.outline!,offsetX}})} begin={begin} end={end}/>
+                          <Range label="외곽선 Y" unit="px" value={selectedLayer.outline.offsetY} min={-120} max={120} onChange={offsetY=>layerChange(selectedLayer.id,{outline:{...selectedLayer.outline!,offsetY}})} begin={begin} end={end}/>
+                          <p className="layer-control-note">투명 PNG의 알파 경계를 사용합니다. 불투명 사진은 사각형 외곽선으로 표시됩니다.</p>
+                        </>}
                         <label className="button secondary full template-photo-replace"><Upload size={16}/> {selectedLayer.assetId ? "사진 바꾸기" : "사진 넣기"}
                           <input type="file" accept="image/png,image/webp,image/jpeg,image/avif,image/heic,image/heif" onChange={e=>{
                             const file=e.target.files?.[0];e.target.value="";
@@ -2553,7 +2581,7 @@ export default function App() {
           </div>
         </aside>
       </div>
-      <nav className="mobile-navigation" aria-label="모바일 편집 도구" inert={!!(cutoutTarget||effectTarget)}>
+      <nav className="mobile-navigation" aria-label="모바일 편집 도구" inert={!!(modal||cutoutTarget||effectTarget)}>
         {([
           ["canvas", "캔버스", Maximize],
           ["slides", "슬라이드", Grid2X2],
@@ -2579,7 +2607,20 @@ export default function App() {
         <AiCommandPanel bridge={mcpBridge}
           preview={raw=>{const prepared=prepareAiPlan(raw);aiPreviewRef.current=prepared;return summarizeAi(prepared);}}
           apply={async()=>{const prepared=aiPreviewRef.current;if(!prepared)throw Error("먼저 명령을 검증하세요.");await commitAiPlan(prepared);aiPreviewRef.current=null;}}
-          copyState={async()=>{const d=draftRef.current;if(!d)throw Error("초안 없음");await navigator.clipboard.writeText(JSON.stringify({...editorState(d,revisionRef.current,catalogRef.current,selectedId),assets:searchAssets(catalogRef.current,"")},null,2));}}
+          getState={()=>JSON.stringify({...editorState(draft,revisionRef.current,catalogRef.current,selectedId),assets:searchAssets(catalogRef.current,"",draft.media)},null,2)}
+          review={async(usePlan,signal,progress)=>{
+            const prepared=usePlan?aiPreviewRef.current:null;
+            if(usePlan&&(!prepared||prepared.base!==draftRef.current))throw Error("다시 명령을 검증하세요.");
+            const d=prepared?.plan.next??draftRef.current!;const base=prepared?.base;
+            const ids=d.slides.filter(s=>!base||base.height!==d.height||!base.slides.some(b=>b===s)).map(s=>s.id);
+            const loaded:Record<string,string>={};
+            try{
+              for(const id of prepared?.plan.assetIds??[]){if(urlsRef.current[id])continue;const blob=await db.getBlob(id)??await db.getAssetBlob(id);if(blob)loaded[id]=URL.createObjectURL(blob);}
+              const {reviewDraft}=await import("./lib/aiReview");
+              return await reviewDraft(d,{...urlsRef.current,...loaded},ids,signal,progress);
+            }finally{Object.values(loaded).forEach(u=>URL.revokeObjectURL(u));}
+          }}
+          copyState={async()=>{const d=draftRef.current;if(!d)throw Error("초안 없음");await navigator.clipboard.writeText(JSON.stringify({...editorState(d,revisionRef.current,catalogRef.current,selectedId),assets:searchAssets(catalogRef.current,"",d.media)},null,2));}}
           copyGuide={async()=>{await navigator.clipboard.writeText("Carousel Studio에 적용할 JSON 편집 명령으로 응답하세요. 현재 초안 정보가 제공되면 expectedDraftId, expectedRevision을 포함하세요.\n"+AI_COMMAND_GUIDE+"\n예제:\n"+AI_PLAN_EXAMPLE);}}
         />
       </Modal>}

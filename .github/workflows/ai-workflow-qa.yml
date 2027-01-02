@@ -1,0 +1,31 @@
+name: AI editing workflow QA
+on:
+  push:
+    branches: [codex/ai-workflow-qa, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node tests/ai_workflow_model.mjs && node tests/image_effects_model.mjs && node tests/range_style_model.mjs
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright pngjs
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          npm run dev -- --host 127.0.0.1 --port 4173 > /tmp/carousel-vite.log 2>&1 &
+          for n in $(seq 1 60); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          node tests/ai_workflow_browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-workflow-qa
+          path: browser-qa/

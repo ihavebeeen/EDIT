@@ -3081,3 +3081,15 @@ html { -webkit-text-size-adjust: 100%; }
  .studio-workspace .navigator-layers .tree-layer-toggle {display:none;}
  .studio-workspace .navigator-layers .left-panel .slide-list {overflow:auto;}
 }
+
+/* Keep every workspace modal above mobile navigation and inspectors. */
+.modal-backdrop,.busy-overlay {z-index:250;}
+
+.ai-review-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;}
+.ai-review-page {display:flex;flex-direction:column;text-align:left;gap:6px;padding:7px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:inherit;cursor:pointer;min-width:0;}
+.ai-review-page img {width:100%;height:auto;display:block;}
+.ai-review-page span {font-size:12px;}
+.ai-review-detail {display:flex;flex-direction:column;gap:8px;}
+.ai-review-detail img {width:100%;max-width:540px;align-self:center;}
+.ai-review-detail p {margin:0;font-size:13px;}
+.ai-render-error {min-height:90px;color:#a33;display:grid;place-items:center;background:#eee;}

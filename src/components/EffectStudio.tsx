@@ -162,6 +162,8 @@ export default function EffectStudio({source,onApply,onStepsChange,onApplying,ap
           {slider("효과 강도",active.amount,0,100,v=>change({amount:v}),"%")}
           {controls.size&&slider(active.kind==="threshold"?"임계값":active.kind==="poster"?"색상 단계":active.kind==="rgb"?"색 분리 거리":active.kind==="grain"?"입자 크기":"패턴 크기",active.size,active.kind==="poster"?2:1,active.kind==="poster"?16:100,v=>change({size:v}),active.kind==="threshold"?"%":active.kind==="poster"?undefined:"px")}
           {controls.angle&&slider("패턴 각도",active.angle,-180,180,v=>change({angle:v}),"°")}
+          {active.kind==="adjust"&&slider("노출",active.exposure??20,-100,100,v=>change({exposure:v}))}
+          {active.kind==="adjust"&&slider("채도",active.saturation??0,-100,100,v=>change({saturation:v}))}
           {controls.contrast&&slider("대비",active.contrast,-80,80,v=>change({contrast:v}))}
           {controls.colors&&<div className="fx-colors"><ColorField label="잉크" ariaLabel="효과 잉크 색상" value={active.ink} opaque onChange={v=>change({ink:v.slice(0,7)})}/><ColorField label="종이" ariaLabel="효과 종이 색상" value={active.paper} opaque onChange={v=>change({paper:v.slice(0,7)})}/></div>}
         </div>}

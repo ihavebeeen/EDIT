@@ -109,7 +109,9 @@ export type ShapeProps = {
   tailDirection: "top" | "right" | "bottom" | "left";
   tailLength: number;
 };
+export type AlphaOutline = { width:number; color:string; offsetX:number; offsetY:number };
 export type ImageLayer = LayerGeometry & {
+  outline?: AlphaOutline;
   kind?: "image";
   assetId: string;
   /** Source retained after cutout replacement. */
@@ -167,7 +169,7 @@ export type TextLayer = LayerGeometry & {
 export type FloatingElement = ImageLayer | ShapeLayer | TextLayer;
 export type LayerPatch = Partial<Omit<LayerGeometry, "id"> & {
   crop: Crop; flipX: boolean; flipY: boolean; frame: NonNullable<ImageLayer["frame"]>;
-  mask: PhotoMask | null; sourceRegion: SourceRegion | null;
+  mask: PhotoMask | null; sourceRegion: SourceRegion | null; outline: AlphaOutline | null;
 }>;
 export type AlignTarget = "left" | "center-x" | "right" | "top" | "center-y" | "bottom";
 export const isImageLayer = (l: FloatingElement): l is ImageLayer =>

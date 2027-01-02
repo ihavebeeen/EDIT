@@ -1,6 +1,7 @@
 // Non-destructive settings are stored next to the original asset ID. The
 // flattened display PNG is regenerated only when the user applies an edit.
 export const effectPresets = [
+  {id:"adjust",label:"밝기 · 색 보정",family:"color",size:5,angle:0,contrast:0,amount:100,ink:"#151515",paper:"#FFFFFF"},
   {id:"manga",label:"만화 망점",family:"print",size:11,angle:45,contrast:15,amount:100,ink:"#171717",paper:"#FFFFFF"},
   {id:"cmyk",label:"CMYK 망점",family:"print",size:13,angle:0,contrast:8,amount:100,ink:"#151515",paper:"#FFFFFF"},
   {id:"newsprint",label:"신문 인쇄",family:"print",size:8,angle:30,contrast:28,amount:100,ink:"#24221E",paper:"#E9E0CC"},
@@ -18,17 +19,17 @@ export const effectPresets = [
   {id:"scan",label:"CRT 스캔라인",family:"digital",size:7,angle:0,contrast:0,amount:55,ink:"#151515",paper:"#FFFFFF"},
 ] as const;
 export type EffectKind=typeof effectPresets[number]["id"];
-export type EffectStep={id:string;kind:EffectKind;enabled:boolean;amount:number;size:number;angle:number;contrast:number;ink:string;paper:string};
+export type EffectStep={id:string;kind:EffectKind;enabled:boolean;amount:number;size:number;angle:number;contrast:number;ink:string;paper:string;exposure?:number;saturation?:number};
 export type PhotoEffectState={sourceAssetId:string;steps:EffectStep[]};
 export const MAX_EFFECTS=5;
 export const presetFor=(kind:EffectKind)=>effectPresets.find(p=>p.id===kind)??effectPresets[0];
-export const newEffect=(kind:EffectKind,id:string):EffectStep=>{const p=presetFor(kind);return {id,kind,enabled:true,amount:p.amount,size:p.size,angle:p.angle,contrast:p.contrast,ink:p.ink,paper:p.paper};};
+export const newEffect=(kind:EffectKind,id:string):EffectStep=>{const p=presetFor(kind);return {id,kind,enabled:true,amount:p.amount,size:p.size,angle:p.angle,contrast:p.contrast,ink:p.ink,paper:p.paper,exposure:kind==="adjust"?20:0,saturation:0};};
 const clamp=(v:number,min=0,max=1)=>Math.max(min,Math.min(max,v));
 const finite=(n:number|undefined,d:number)=>Number.isFinite(n)?n!:d;
 const color=(hex:string,fallback:string):[number,number,number]=>{const v=/^#[0-9a-f]{6}$/i.test(hex)?hex:fallback;return [parseInt(v.slice(1,3),16),parseInt(v.slice(3,5),16),parseInt(v.slice(5,7),16)];};
 export function normalizeEffects(steps:EffectStep[]|undefined):EffectStep[]{
   return (Array.isArray(steps)?steps:[]).filter(s=>s&&effectPresets.some(p=>p.id===s.kind)).slice(0,MAX_EFFECTS).map((s,i)=>{
-    const p=presetFor(s.kind);return {...newEffect(p.id,String(s.id??i)),enabled:s.enabled!==false,amount:clamp(finite(s.amount,p.amount),0,100),size:clamp(finite(s.size,p.size),1,100),angle:clamp(finite(s.angle,p.angle),-180,180),contrast:clamp(finite(s.contrast,p.contrast),-80,80),ink:/^#[0-9a-f]{6}$/i.test(s.ink)?s.ink:p.ink,paper:/^#[0-9a-f]{6}$/i.test(s.paper)?s.paper:p.paper};});
+    const p=presetFor(s.kind);return {...newEffect(p.id,String(s.id??i)),enabled:s.enabled!==false,amount:clamp(finite(s.amount,p.amount),0,100),size:clamp(finite(s.size,p.size),1,100),angle:clamp(finite(s.angle,p.angle),-180,180),contrast:clamp(finite(s.contrast,p.contrast),-80,80),ink:/^#[0-9a-f]{6}$/i.test(s.ink)?s.ink:p.ink,paper:/^#[0-9a-f]{6}$/i.test(s.paper)?s.paper:p.paper,exposure:clamp(finite(s.exposure,p.id==="adjust"?20:0),-100,100),saturation:clamp(finite(s.saturation,0),-100,100)};});
 }
 export const activeEffects=(steps:EffectStep[])=>normalizeEffects(steps).filter(s=>s.enabled&&s.amount>0);
 const lum=(r:number,g:number,b:number)=>(r*.2126+g*.7152+b*.0722)/255;
@@ -77,6 +78,7 @@ export function renderEffectPixels(input:Uint8ClampedArray,w:number,h:number,ste
       let R=r,G=g,B=b,t=adjusted(lum(r,g,b),contrast);
       const tone=(v:number)=>{R=mix(ink[0],paper[0],v);G=mix(ink[1],paper[1],v);B=mix(ink[2],paper[2],v);};
       switch(s.kind){
+        case "adjust":{const gain=Math.pow(2,(s.exposure??0)/50),sat=1+(s.saturation??0)/100,gray=lum(r,g,b)*255;const f=(v:number)=>adjusted((gray+(v-gray)*sat)*gain/255,contrast)*255;R=f(r);G=f(g);B=f(b);break;}
         case "manga":tone(1-monoScreen(x,y,i,-1));break;
         case "newsprint":{const dot=monoScreen(x,y,i,-1),n=(noise(Math.floor(x/noiseSize),Math.floor(y/noiseSize),2)-.5)*.16;tone(clamp(1-dot+n));break;}
         case "cmyk":{
@@ -113,6 +115,6 @@ export function renderEffectPixels(input:Uint8ClampedArray,w:number,h:number,ste
 export const effectControls=(kind:EffectKind)=>({
   size:["manga","cmyk","newsprint","lines","riso","dither","grain","rgb","pixel","scan","poster","threshold"].includes(kind),
   angle:["manga","cmyk","newsprint","lines","riso","rgb","scan"].includes(kind),
-  contrast:["manga","cmyk","newsprint","lines","riso","dither","duotone","threshold","poster","mono"].includes(kind),
+  contrast:["adjust","manga","cmyk","newsprint","lines","riso","dither","duotone","threshold","poster","mono"].includes(kind),
   colors:["manga","newsprint","lines","riso","dither","duotone","threshold"].includes(kind),
 });

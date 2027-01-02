@@ -36,7 +36,7 @@ def check_denied(url,token=None,origin=None):
 init=rpc("initialize",{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"carousel-integration-test","version":"1"}})
 assert init["serverInfo"]["name"]=="carousel-studio",init
 tools=rpc("tools/list")["tools"]
-assert {t["name"] for t in tools}=={"get_editor_state","search_editor_assets","preview_edit_plan","apply_edit_plan"}
+assert {t["name"] for t in tools}=={"get_editor_state","search_editor_assets","preview_edit_plan","apply_edit_plan","review_editor_slide"}
 assert not call("get_editor_state")["ok"]
 check_denied(base+"/mcp")
 check_denied(base+"/bridge/poll",bridge,"https://evil.example")
@@ -91,6 +91,12 @@ with tempfile.TemporaryDirectory(prefix="carousel-ai-") as tmp, sync_playwright(
     blocked=call("apply_edit_plan",{"plan":remote})
     assert not blocked["ok"] and "자동 적용" in blocked["error"],blocked
     expect(canvas.locator(".field-title .field-text")).to_have_text("AI 명령으로 만든 제목")
+    review=rpc("tools/call",{"name":"review_editor_slide","arguments":{"slide":1}})
+    assert len(review["content"])==1 and json.loads(review["content"][0]["text"])["ok"],review
+    page.get_by_label("렌더링 검수 이미지 공유 허용").check()
+    review=rpc("tools/call",{"name":"review_editor_slide","arguments":{"slide":1,"plan":remote}})
+    assert len(review["content"])==2 and review["content"][1]["mimeType"]=="image/png",review["content"][0]
+    page.get_by_label("렌더링 검수 이미지 공유 허용").uncheck()
     page.get_by_label("AI 편집 명령 자동 적용 허용").check()
     button("닫기").click()
     applied=call("apply_edit_plan",{"plan":remote})
@@ -118,3 +124,4 @@ with tempfile.TemporaryDirectory(prefix="carousel-ai-") as tmp, sync_playwright(
     assert not errors,errors
     print("MCP edit PNG pixels, reload persistence, auto-disconnection and no page errors OK",flush=True)
     b.close()
+

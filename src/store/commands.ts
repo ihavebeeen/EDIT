@@ -149,8 +149,8 @@ const normalize = (l: FloatingElement): FloatingElement => {
     ...l,
     x: rounded(l.x),
     y: rounded(l.y),
-    width: Math.max(20, rounded(l.width)),
-    height: Math.max(20, rounded(l.height)),
+    width: Math.max(l.kind==="shape"?1:20, rounded(l.width)),
+    height: Math.max(l.kind==="shape"?1:20, rounded(l.height)),
     rotation: roundedAngle(l.rotation),
     opacity: Math.max(0, Math.min(1, l.opacity)),
   };
@@ -183,7 +183,7 @@ export const updateFloatingElement = (
   layerId: string,
   patch: LayerPatch,
 ) => {
-  const { crop, flipX, flipY, frame, mask, sourceRegion, ...geometryPatch } = patch;
+  const { crop, flipX, flipY, frame, mask, sourceRegion, outline, ...geometryPatch } = patch;
   return change(d, id, (s) => {
     const target=s.floating.find(l=>l.id===layerId);
     const manual=target&&!target.locked&&!target.hidden&&(["x","y","width","height","rotation"] as const).some(k=>geometryPatch[k]!==undefined&&(k==="rotation"?roundedAngle(geometryPatch[k]!):rounded(geometryPatch[k]!))!==target[k]);
@@ -204,7 +204,7 @@ export const updateFloatingElement = (
         }
       }
       let updated = normalize(isImageLayer(l)
-        ? { ...l, ...next, crop: crop ?? l.crop, flipX: flipX ?? l.flipX, flipY: flipY ?? l.flipY, frame: frame ?? l.frame, ...(mask===undefined?{}:{mask:mask??undefined}), ...(sourceRegion===undefined?{}:{sourceRegion:sourceRegion??undefined}) }
+        ? { ...l, ...next, crop: crop ?? l.crop, flipX: flipX ?? l.flipX, flipY: flipY ?? l.flipY, frame: frame ?? l.frame, ...(mask===undefined?{}:{mask:mask??undefined}), ...(sourceRegion===undefined?{}:{sourceRegion:sourceRegion??undefined}), ...(outline===undefined?{}:{outline:outline??undefined}) }
         : { ...l, ...next, ...(flipX===undefined?{}:{flipX}), ...(flipY===undefined?{}:{flipY}) });
       if (l.lockAspect && (next.width !== undefined || next.height !== undefined)) {
         const ratio = l.width / l.height;
@@ -251,8 +251,8 @@ export const formatFieldText = (d: Draft, id: string, field: Field, start: numbe
 export const formatTextLayer = (d: Draft, id: string, layerId: string, start: number, end: number, patch: TextMarkPatch) =>
   change(d, id, s => ({ ...s, floating: s.floating.map(l => l.kind === "text" && l.id === layerId && !l.locked && !l.hidden
     ? { ...l, marks: formatRange(l.text, l.marks, start, end, patch) } : l) }));
-export const setTextAutoFit = (d: Draft, id: string, layerId: string, autoFit: boolean) =>
-  change(d, id, s => ({ ...s, floating: s.floating.map(l => l.kind === "text" && l.id === layerId && !l.locked && !l.hidden ? { ...l, autoFit } : l) }));
+export const setTextAutoFit = (d: Draft, id: string, layerId: string, autoFit: boolean, minAutoFontSize?:number) =>
+  change(d, id, s => ({ ...s, floating: s.floating.map(l => l.kind === "text" && l.id === layerId && !l.locked && !l.hidden ? { ...l, autoFit, ...(minAutoFontSize===undefined?{}:{minAutoFontSize}) } : l) }));
 export const updateFieldStyle = (d: Draft, id: string, field: Field, patch: Partial<TextStyle> | null): Draft =>
   change(d, id, s => ({ ...s, fieldStyles: { ...s.fieldStyles, [field]: patch === null ? undefined : { ...s.fieldStyles?.[field], ...patch } } }));
 /** Inspector style edits use the selected character range, or the whole layer when no range is selected. */

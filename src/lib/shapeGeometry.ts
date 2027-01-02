@@ -138,7 +138,7 @@ export function shapeTextLayout(width: number, height: number, p: ShapeProps) {
 export function fitShape(layer: ShapeLayer): ShapeLayer {
   const p = normalizeShapeProps(layer.shape);
   if (p.artwork || (isBasicShape(p.kind) && !p.text))
-    return { ...layer, shape: p, width: Math.max(20, p.strokeWidth + 6, layer.width), height: Math.max(20, p.strokeWidth + 6, layer.height) };
+    return { ...layer, shape: p, width: Math.max(p.artwork?20:1, p.strokeWidth, layer.width), height: Math.max(p.artwork?20:1, p.strokeWidth, layer.height) };
   const horizontal =
       isBubble(p.kind) && ["left", "right"].includes(p.tailDirection),
     vertical = isBubble(p.kind) && ["top", "bottom"].includes(p.tailDirection);

@@ -11,4 +11,4 @@ for(const preset of effectPresets){const s=newEffect(preset.id,preset.id),out=re
 assert(changed>500,preset.id+" no actual effect");assert(!hashes.has(hash),preset.id+" duplicated output");hashes.add(hash);console.log(preset.id,"changed pixels:",changed);
 const off=renderEffectPixels(rgba,w,h,[{...s,enabled:false}]);assert.deepEqual(off,rgba);}
 const a=newEffect("cmyk","a"),b=newEffect("negative","b");assert.notDeepEqual(renderEffectPixels(rgba,w,h,[a,b]),renderEffectPixels(rgba,w,h,[b,a]));assert.deepEqual(rgba.slice(0,4),new Uint8ClampedArray([0,0,160,0]));
-console.log("15 distinct deterministic effects; alpha preserved, disable and stack ordering passed");
+console.log("16 distinct deterministic effects; alpha preserved, disable and stack ordering passed");

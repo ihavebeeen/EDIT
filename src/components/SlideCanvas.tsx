@@ -22,6 +22,7 @@ import type {
   TextRange,
 } from "../types/schema";
 import ShapeGraphic from "./ShapeGraphic";
+import AlphaOutline from "./AlphaOutline";
 import { textRuns, rebaseMarks } from "../lib/richText";
 import { ensureFontStyles } from "../lib/fontLoader";
 import { textCSS } from "../lib/textStyle";
@@ -774,6 +775,8 @@ function SlideCanvas({
               <ShapeGraphic width={l.width} height={l.height} props={l.shape} opacity={l.opacity}/>
             </div>
           ) : (
+            <>
+            {!!l.outline&&l.outline.width>0&&urls[l.assetId]&&<AlphaOutline layer={l} url={urls[l.assetId]}/>}
             <div className="layer-image-crop" style={{ opacity:l.opacity,clipPath:photoClip(l), ...photoFrameStyle(l), transform: `scale(${l.flipX ? -1 : 1}, ${l.flipY ? -1 : 1})` }}>
               {urls[l.assetId] ? (() => {
                 const r=validSourceRegion(l.sourceRegion),crop=l.crop??legacyCrop;
@@ -786,7 +789,7 @@ function SlideCanvas({
                 {interactive && !isSelected("layer",l.id) && <span><ImagePlus size={38}/> 사진 넣기</span>}
               </div> : <div className="missing-template-image"><span>{l.assetId.startsWith("template-slot-")?"사진 자리":"이미지 등록 필요"}</span></div>}
 
-            </div>
+            </div></>
           )}
           {isSelected("layer",l.id)&&!(selectedLayerIds&&selectedLayerIds.length>1)&&!l.locked&&l.kind!=="shape"&&l.kind!=="text"&&l.frame&&!urls[l.assetId]&&
             <button type="button" className="frame-photo-action" onPointerDown={e=>e.stopPropagation()}

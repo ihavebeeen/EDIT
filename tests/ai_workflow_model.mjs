@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {createRequire} from "node:module";
+import ts from "typescript";
+const cache=new Map();
+function load(file){
+  file=path.resolve(file);if(cache.has(file))return cache.get(file).exports;
+  const mod={exports:{}};cache.set(file,mod);
+  const source=ts.transpileModule(fs.readFileSync(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  new Function("require","module","exports",source)(name=>name.startsWith(".")?load(path.resolve(path.dirname(file),name+".ts")):createRequire(file)(name),mod,mod.exports);
+  return mod.exports;
+}
+const {newDraft}=load("src/types/schema.ts"),{buildPlan,searchAssets}=load("src/lib/aiCommands.ts"),{dilateAlpha}=load("src/lib/alphaOutline.ts");
+const d=newDraft(),asset={id:"local",name:"subject.png",type:"image/png",width:500,height:600,source:"upload"},catalog={version:1,assets:[]};d.media=[asset];
+const layers=[{op:"add_shape",kind:"rectangle",name:"stripe",geometry:{x:100,y:100,width:900,height:6},shape:{fill:"#FF0066",strokeWidth:0}},{op:"add_asset",name:"subject",assetName:"subject.png",geometry:{x:100,y:200,width:500,height:600,crop:{x:50,y:50,zoom:1,fit:"contain"}},outline:{width:12,color:"#FF0066",offsetX:9,offsetY:0}},{op:"add_text",name:"headline",text:"Hello",geometry:{x:100,y:50,width:700,height:100},style:{fontSize:64},minAutoFontSize:32}];
+const commands=Array.from({length:12},()=>({op:"add_slide",layout:"freeform",layers}));commands.push({op:"move_layer",slide:2,layer:"subject",to:1},{op:"stack_layers",slide:2,layers:["headline","subject"],gap:25,x:40,y:80});
+const result=buildPlan({version:1,commands},d,catalog,"r");
+assert.equal(result.next.slides.length,13);assert.equal(result.summaries.length,50);assert.equal(d.slides.length,1);
+const slide=result.next.slides[1],subject=slide.floating.find(l=>l.name==="subject");
+assert.equal(slide.floating[0].name,"subject");assert.equal(subject.y,205);assert.equal(subject.outline.width,12);
+assert.equal(slide.floating.find(l=>l.name==="stripe").height,6);assert.equal(slide.floating.find(l=>l.name==="headline").minAutoFontSize,32);
+assert.equal(searchAssets(catalog,"subject",d.media)[0].id,"local");
+const large=buildPlan({version:1,commands:Array.from({length:355},(_,i)=>({op:"rename_draft",name:"Batch "+i}))},d,catalog,"r");assert.equal(large.next.name,"Batch 354");
+assert.throws(()=>buildPlan({version:1,commands:[{op:"add_layers",slide:1,layers:[{op:"delete_slide"}]}]},d,catalog,"r"));
+assert.throws(()=>buildPlan({version:1,commands:[{op:"add_asset",slide:1,assetName:"subject.png"}]}, {...d,media:[asset,{...asset,id:"duplicate"}]},catalog,"r"),/중복/);
+const w=41,h=41,src=new Uint8ClampedArray(w*h*4);src[(20*w+20)*4+3]=255;
+const out=dilateAlpha(src,w,h,5,"#f91880");const alpha=(x,y)=>out[(y*w+x)*4+3];
+assert.equal(alpha(20,20),255);assert(alpha(24,20)>200);assert.equal(alpha(26,20),0);assert.equal(alpha(25,25),0);assert.equal(out[(20*w+20)*4],249);assert.equal(src[(20*w+20)*4+3],255);
+console.log("PASS: 12 pages in 12 nested commands, 355-command atomic batch, named media and layers, precise stacking, thin shape, alpha contour.");
