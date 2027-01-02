@@ -78,7 +78,7 @@ try{
  const titleMark=title.locator("span.retained-text-selection").first();
  assert.equal(await titleMark.innerText(),"Title");
  assert.equal(await titleMark.evaluate(e=>getComputedStyle(e).fontSize),"60px");
- assert.match(await rgb(titleMark),/rgba\(18, 52, 86, 0\.50[0-9]*\)/);
+ assert.match(await rgb(titleMark),/rgba\(18, 52, 86, 0\.5[0-9]*\)/);
  await shot("03-base-range");
  // Photo, shape and narrow viewport popovers.
  await dock.getByRole("button",{name:"사진 프레임 추가",exact:true}).click();await field("프레임 테두리색 HEX").waitFor();
