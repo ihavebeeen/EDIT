@@ -521,7 +521,7 @@ export default function App() {
     const n=mode==="focus"?1:viewMode!=="strip"?cols:mode==="all"?d.slides.length:Math.min(d.slides.length,narrow?2:3);
     const rows=mode==="focus"||viewMode==="strip"?1:Math.ceil(d.slides.length/cols);
     const pad=narrow?24:48;
-    const w=Math.max(40,el.clientWidth-pad-frameGap*(n-1)),h=Math.max(50,el.clientHeight-62-(rows-1)*frameGap);
+    const w=Math.max(40,el.clientWidth-pad-frameGap*(n-1)),h=Math.max(50,el.clientHeight-40-30*rows-(rows-1)*frameGap);
     // Workspace scale is the actual pixel ratio, not a percentage of a hidden fit.
     return Math.min(1.5,Math.max(.025,Math.min(w/(1080*Math.max(1,n)),h/(d.height*rows))));
   }
@@ -1502,7 +1502,7 @@ export default function App() {
   );
   const layerPanel=(              <section className="left-layers" aria-label="레이어 패널">
               <div className="navigator-section-head">
-                <h2>레이어 <span>{layers.length}</span></h2>
+                <h2>레이어</h2>
                 <div className="nav-head-actions">
                   <IconButton title="텍스트 레이어 추가" onClick={addFreeText}><Type size={16}/></IconButton>
                   <IconButton title="사진 프레임 추가" onClick={addPhotoFrame}><ImageIcon size={16}/></IconButton>
@@ -1512,9 +1512,7 @@ export default function App() {
               <input className="layer-search" aria-label="레이어 검색" placeholder="레이어 검색" value={layerSearch} onChange={e=>setLayerSearch(e.target.value)}/>
               <div className="layer-scroll">
                                   {layers.length === 0 ? (
-                    <p className="empty-note">
-                      아직 자유 레이어가 없습니다.
-                    </p>
+                    slide.layout==="freeform"?<p className="empty-note">아직 레이어가 없습니다.</p>:null
                   ) : (
                     <>
                     <div className="layer-stack-label"><span>맨 앞</span></div>
@@ -1714,9 +1712,7 @@ export default function App() {
                     <SlideThumb slide={s} height={draft.height} urls={urls} selected={s.id === slide.id} width={42} />
                     <div className="slide-info">
                       <strong>{slideTitle(s).replace(/\n/g," ").slice(0,42)}</strong>
-                      <span>
-                        {(s.layout === "freeform" ? (s.floating.filter(l=>l.kind==="text"&&!l.hidden).sort((a,b)=>(b.kind==="text"?b.textStyle.fontSize:0)-(a.kind==="text"?a.textStyle.fontSize:0))[0] as import("./types/schema").TextLayer | undefined)?.text : s.content.title)?.replace(/\n/g, " ") || "제목 없음"}
-                      </span>
+                      <span>{layoutNames[s.layout]}</span>
                       <div
                         className="slide-actions"
                         onClick={(e) => e.stopPropagation()}
@@ -1751,7 +1747,7 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                  {s.id===slide.id&&<><button className="tree-layer-toggle" aria-expanded={treeExpanded} onClick={()=>setTreeExpanded(v=>!v)}><ChevronDown size={13} className={treeExpanded?"":"tree-closed"}/>레이어 {layers.length}</button>{treeExpanded&&layerPanel}</>}
+                  {s.id===slide.id&&<><button className="tree-layer-toggle" aria-expanded={treeExpanded} onClick={()=>setTreeExpanded(v=>!v)}><ChevronDown size={13} className={treeExpanded?"":"tree-closed"}/>레이어 {layers.length+(slide.layout!=="freeform"?4+(["split-top","split-bottom","split-left","split-right","full-bg"].includes(slide.layout)?1:0):0)}</button>{treeExpanded&&layerPanel}</>}
                   </div>
                 ))}
               </div>
@@ -1933,7 +1929,7 @@ export default function App() {
               <IconButton title="구도 검토" onClick={()=>setModal("composition")}><ScanLine size={18}/></IconButton>
               </div>
               <div className="workspace-tool-group workspace-view-tools" aria-label="보기 도구">
-              <select className="workspace-view-select" aria-label="캔버스 보기" value={viewMode} onChange={e=>{setViewMode(e.target.value as typeof viewMode);setSeamless(false);setZoomMode("all");}}><option value="strip">가로 배열</option><option value="grid">격자 배열</option><option value="free">자유 배치</option></select>
+              <select className="workspace-view-select" aria-label="캔버스 보기" value={viewMode} onChange={e=>{setViewMode(e.target.value as typeof viewMode);setSeamless(false);setZoomMode(e.target.value==="strip"?"overview":"all");}}><option value="strip">가로 배열</option><option value="grid">격자 배열</option><option value="free">자유 배치</option></select>
               <button
                 className={"button guide-button " + (guides ? "on" : "")}
                 aria-label="안전 가이드" aria-pressed={guides}
@@ -2190,7 +2186,7 @@ export default function App() {
                         </button>
                       </Section>
                     )}
-                    <Section title="레이어 삭제">
+                    <div className="delete-layer-properties"><Section title="레이어 삭제">
                       <button
                         className="button danger full"
                         onClick={() => {
@@ -2209,7 +2205,7 @@ export default function App() {
                       >
                         <Trash2 size={16} /> 레이어 삭제
                       </button>
-                    </Section>
+                    </Section></div>
                     </fieldset>
                   </>
 

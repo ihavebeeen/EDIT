@@ -3068,3 +3068,16 @@ html { -webkit-text-size-adjust: 100%; }
 }
 .group-name-label {display:flex;align-items:center;gap:8px;font-size:11px;color:#667264;}
 .group-name-label input {flex:1;min-width:0;background:#f4f6f2;border:1px solid #dce2d9;border-radius:4px;padding:4px 6px;font-size:12px;}
+/* Keep expanded cards at natural height; only their parent list scrolls. */
+.script-slot-list .script-slide {flex:none;min-height:0;}
+.script-slide-header {min-height:58px;}
+.script-slide-fields textarea {resize:vertical;}
+.studio-workspace .inspector-kind-text>.geometry-properties {order:1;}
+.studio-workspace .delete-layer-properties {order:5;}
+.color-popover {max-height:calc(100dvh - 16px);overflow-y:auto;}
+@media(max-width:950px){
+ .studio-workspace .editor-grid .left-panel,.studio-workspace .editor-grid .right-panel {grid-row:auto;grid-column:auto;inset:auto 0 0;z-index:60;}
+ .studio-workspace .navigator-layers .left-slides {min-height:0;}
+ .studio-workspace .navigator-layers .tree-layer-toggle {display:none;}
+ .studio-workspace .navigator-layers .left-panel .slide-list {overflow:auto;}
+}
