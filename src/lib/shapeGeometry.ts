@@ -58,7 +58,7 @@ export const normalizeShapeProps = (p: ShapeProps): ShapeProps => {
     ? p : { ...p, fontSize, strokeWidth, radius, tailLength };
 };
 export function shapeBounds(width: number, height: number, p: ShapeProps) {
-  const pad = Math.max(3, p.strokeWidth / 2 + 2),
+  const pad = (p.kind==="rectangle"||p.kind==="line")&&Math.min(width,height)<20?Math.min(p.strokeWidth/2,Math.max(0,(Math.min(width,height)-1)/2)):Math.max(3, p.strokeWidth / 2 + 2),
     tail = isBubble(p.kind) ? p.tailLength : 0;
   const x = pad + (p.tailDirection === "left" ? tail : 0),
     y = pad + (p.tailDirection === "top" ? tail : 0);

@@ -8,9 +8,11 @@ type ReviewProps={review:(plan:boolean,signal:AbortSignal,progress:(done:number,
 function ReviewGallery({pages}:{pages:ReviewedPage[]}){
   const [images,setImages]=useState<Record<string,string>>({}),[selected,setSelected]=useState<string>();
   useEffect(()=>{const next=Object.fromEntries(pages.filter(p=>p.image).map(p=>[p.id,URL.createObjectURL(p.image!)]));setImages(next);setSelected(undefined);return()=>Object.values(next).forEach(u=>URL.revokeObjectURL(u));},[pages]);
+  const detailRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(selected)detailRef.current?.scrollIntoView({block:"start"});},[selected]);
   const page=pages.find(p=>p.id===selected);
-  if(page)return <div className="ai-review-detail"><button className="button secondary" onClick={()=>setSelected(undefined)}>← 전체 보기</button>{images[page.id]&&<img src={images[page.id]} alt={page.index+"번 슬라이드"}/>}<strong>{page.index}번 · {page.issues.length?page.issues.length+"개 확인 필요":"감지된 문제 없음"}</strong>{page.issues.map((issue,i)=><p key={i}>{issue.layer} · {issue.message}{issue.requiredHeight?" (권장 높이 "+issue.requiredHeight+"px)":""}</p>)}</div>;
-  return <div className="ai-review-grid">{pages.map(p=><button key={p.id} className="ai-review-page" onClick={()=>setSelected(p.id)}>{images[p.id]?<img src={images[p.id]} alt={p.index+"번 슬라이드"}/>:<div className="ai-render-error">렌더링 실패</div>}<span>{p.index}번 · {p.issues.length?"확인 "+p.issues.length:"정상"}</span></button>)}</div>;
+  if(page)return <div className="ai-review-detail" ref={detailRef}><button className="button secondary" onClick={()=>setSelected(undefined)}>← 전체 보기</button><div className="ai-review-inspection"><div className="ai-review-diagnostics"><strong>{page.index}번 · {page.issues.length?page.issues.length+"개 확인 필요":"감지된 문제 없음"}</strong>{page.issues.map((issue,i)=><div className="ai-review-issue" key={i}><b>{issue.layer}</b><p>{issue.message}</p>{issue.requiredHeight&&<p>권장 박스 높이 {issue.requiredHeight}px</p>}</div>)}</div>{images[page.id]&&<img src={images[page.id]} alt={page.index+"번 슬라이드"}/>}</div></div>;
+  return <div className="ai-review-grid">{pages.map(p=><button key={p.id} className="ai-review-page" onClick={()=>setSelected(p.id)}>{images[p.id]?<img src={images[p.id]} alt={p.index+"번 슬라이드"}/>:<div className="ai-render-error">렌더링 실패</div>}<span>{p.index}번 · {p.issues.length?"확인 "+p.issues.length:"감지 없음"}</span></button>)}</div>;
 }
 export default function AiCommandPanel({bridge,preview,apply,copyState,copyGuide,review,getState}:{
   bridge:ReturnType<typeof useMcpBridge>;

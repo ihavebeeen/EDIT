@@ -2208,7 +2208,7 @@ export default function App() {
                         {(["x","y","width","height","rotation","opacity"] as const).map(k=><NumberScrub key={selectedLayer.id+k}
                           className="property-value" prefix={{x:"X",y:"Y",width:"W",height:"H",rotation:<RotateCcw size={13}/>,opacity:"%"}[k]}
                           label={{x:"X 위치",y:"Y 위치",width:"박스 너비",height:"박스 높이",rotation:"회전 각도",opacity:"투명도"}[k]}
-                          min={k==="width"||k==="height"?20:k==="opacity"?0:undefined} max={k==="opacity"?100:undefined} step={k==="rotation"?.1:1}
+                          min={k==="width"||k==="height"?(selectedLayer.kind==="shape"?1:20):k==="opacity"?0:undefined} max={k==="opacity"?100:undefined} step={k==="rotation"?.1:1}
                           scrubStep={k==="rotation"?1:undefined} unit={k==="rotation"?"°":k==="opacity"?"%":undefined}
                           value={k==="opacity"?Math.round(selectedLayer.opacity*100):selectedLayer[k]}
                           begin={begin} end={end} onChange={n=>layerChange(selectedLayer.id,{[k]:k==="opacity"?n/100:n})}/>)}

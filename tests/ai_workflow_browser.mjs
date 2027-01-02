@@ -35,6 +35,7 @@ try{
   assert.equal(await modal.locator(".ai-review-page img").evaluate(async e=>{await e.decode();return e.naturalWidth;}),540);
   await modal.locator(".ai-review-page").click();
   assert((await modal.locator(".ai-review-detail").innerText()).includes("텍스트가 박스에서 잘립니다"));
+  await modal.locator(".ai-review-diagnostics").scrollIntoViewIfNeeded();
   await page.screenshot({path:"browser-qa/ai-review-detail.png"});
   await btn("편집 명령 적용",modal).click();await modal.getByText("편집 명령 적용 완료 · 실행 취소 가능").waitFor();
   await modal.getByRole("button",{name:"닫기",exact:true}).click();
@@ -46,6 +47,7 @@ try{
   const png=PNG.sync.read(readFileSync("browser-qa/outline-export.png"));
   assert.equal(png.width,1080);assert.equal(png.height,1350);
   let pink=0,cyan=0;for(let i=0;i<png.data.length;i+=4){if(png.data[i]>220&&png.data[i+1]<45&&png.data[i+2]>90&&png.data[i+2]<155)pink++;if(png.data[i]<35&&png.data[i+1]>160&&png.data[i+2]>200)cyan++;}
+  let stripeHeight=0;for(let y=70;y<100;y++){const i=(y*png.width+500)*4;if(png.data[i]>190&&png.data[i+1]>240&&png.data[i+2]<120)stripeHeight++;}assert.equal(stripeHeight,6,"6px rectangle must actually render 6px");
   assert(pink>5000,"outline did not export: "+pink);assert(cyan>50000,"original cutout did not export: "+cyan);
   if(process.env.CAROUSEL_MCP_TOKEN){
     await btn("AI 명령").click();await btn("MCP 연결",modal).click();

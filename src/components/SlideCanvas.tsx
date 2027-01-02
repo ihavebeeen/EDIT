@@ -581,17 +581,18 @@ function SlideCanvas({
         }
         setSnapGuides(gs);
       } else setSnapGuides([]);
-      let w = Math.max(20, l.width + sx * localX),
-        h = Math.max(20, l.height + sy * localY);
+      const min=l.kind==="shape"?1:20;
+      let w = Math.max(min, l.width + sx * localX),
+        h = Math.max(min, l.height + sy * localY);
       if (ev.shiftKey || l.lockAspect) {
         if (
           Math.abs(w - l.width) / l.width >
           Math.abs(h - l.height) / l.height
         ) {
-          w = Math.max(20, 20 * ratio, w);
+          w = Math.max(min, min * ratio, w);
           h = w / ratio;
         } else {
-          h = Math.max(20, 20 / ratio, h);
+          h = Math.max(min, min / ratio, h);
           w = h * ratio;
         }
       }

@@ -194,12 +194,12 @@ export const updateFloatingElement = (
       const next = { ...geometryPatch };
       // Numeric input and pointer resizing use the same persistent ratio.
       if (l.lockAspect && (next.width !== undefined || next.height !== undefined)) {
-        const ratio = l.width / l.height;
+        const ratio = l.width / l.height, min=l.kind==="shape"?1:20;
         if (next.width !== undefined) {
-          next.width = Math.max(20, 20 * ratio, next.width);
+          next.width = Math.max(min, min * ratio, next.width);
           next.height = next.width / ratio;
         } else {
-          next.height = Math.max(20, 20 / ratio, next.height!);
+          next.height = Math.max(min, min / ratio, next.height!);
           next.width = next.height * ratio;
         }
       }
@@ -340,7 +340,7 @@ export const setRatio = (d: Draft, height: Draft["height"]): Draft => {
   if(d.height===height)return d;
   const k=height/d.height;
   return {...d,height,slides:d.slides.map(s=>s.opinionLayout?.auto&&hasOpinionSlots(s)?reflowOpinionSlide(s,height):s.layout!=="freeform"?s:{
-    ...s,floating:s.floating.map(l=>({...l,y:rounded(l.y*k),height:Math.max(20,rounded(l.height*k))}))
+    ...s,floating:s.floating.map(l=>({...l,y:rounded(l.y*k),height:Math.max(l.kind==="shape"?1:20,rounded(l.height*k))}))
   })};
 };
 export const renameDraft = (d: Draft, name: string): Draft => ({
