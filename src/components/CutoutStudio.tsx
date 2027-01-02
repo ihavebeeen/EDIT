@@ -8,7 +8,8 @@ type Prompt={x:number;y:number;label:0|1};
 type Candidate={score:number;alpha:Uint8Array};
 type MaskResult={width:number;height:number;candidates:Candidate[]};
 export type CutoutSource={url:string;name:string};
-type Props={source?:CutoutSource;slideNumber:number;onClose:()=>void;onApply:(file:File)=>Promise<void>};
+type Effect="original"|"mono"|"halftone";
+type Props={source?:CutoutSource;canReplace?:boolean;slideNumber:number;onClose:()=>void;onApply:(file:File,mode:"replace"|"new")=>Promise<void>};
 type Loaded={image:HTMLImageElement;name:string;width:number;height:number};
 type Phase="empty"|"loading"|"ready"|"selecting"|"error";
 const maxImageSide=4096;
@@ -23,15 +24,18 @@ function alphaCanvas(mask:MaskResult,candidate:Candidate,color:[number,number,nu
   for(let i=0;i<candidate.alpha.length;i++){const j=i*4;data.data[j]=color[0];data.data[j+1]=color[1];data.data[j+2]=color[2];data.data[j+3]=candidate.alpha[i];}
   ctx.putImageData(data,0,0);return c;
 }
-function composePhoto(source:Loaded,mask:MaskResult,candidate:Candidate,trim:boolean,feather=0){
+function composePhoto(source:Loaded,mask:MaskResult,candidate:Candidate,trim:boolean,feather=0,effect:Effect="original"){
   const bounds=cropBounds(candidate.alpha,mask.width,mask.height,source.width,source.height,trim,feather);
   if(!bounds)throw Error("선택 영역이 비어 있습니다. 포함 또는 복원으로 피사체를 선택하세요.");
   const c=canvas(bounds.width,bounds.height),ctx=c.getContext("2d")!;
-  ctx.drawImage(source.image,-bounds.x,-bounds.y,source.width,source.height);
+  if(effect!=="original")ctx.filter="grayscale(1)";
+  ctx.drawImage(source.image,-bounds.x,-bounds.y,source.width,source.height);ctx.filter="none";
   let alpha=alphaCanvas(mask,candidate);
   if(feather){const blurred=canvas(mask.width,mask.height),b=blurred.getContext("2d")!;b.filter="blur("+feather+"px)";b.drawImage(alpha,0,0);alpha=blurred;}
   ctx.globalCompositeOperation="destination-in";ctx.imageSmoothingEnabled=true;
-  ctx.drawImage(alpha,-bounds.x,-bounds.y,source.width,source.height);ctx.globalCompositeOperation="source-over";return c;
+  ctx.drawImage(alpha,-bounds.x,-bounds.y,source.width,source.height);ctx.globalCompositeOperation="source-over";
+  if(effect==="halftone"){const pixels=ctx.getImageData(0,0,c.width,c.height),bayer=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];const step=Math.max(1,Math.round(Math.max(source.width,source.height)/1100));for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){const k=(y*c.width+x)*4;if(!pixels.data[k+3])continue;const lum=pixels.data[k];const v=lum>(bayer[(Math.floor(y/step)%4)*4+Math.floor(x/step)%4]+.5)*16?247:18;pixels.data[k]=pixels.data[k+1]=pixels.data[k+2]=v;}ctx.putImageData(pixels,0,0);}
+  return c;
 }
 function candidateThumbnail(source:Loaded,mask:MaskResult,candidate:Candidate){
   const bounds=cropBounds(candidate.alpha,mask.width,mask.height,source.width,source.height,true);
@@ -41,10 +45,11 @@ function candidateThumbnail(source:Loaded,mask:MaskResult,candidate:Candidate){
   ctx.globalCompositeOperation="destination-in";ctx.drawImage(alphaCanvas(mask,candidate),-bounds.x*ratio,-bounds.y*ratio,source.width*ratio,source.height*ratio);
   return c.toDataURL("image/png");
 }
-export default function CutoutStudio({source,slideNumber,onClose,onApply}:Props){
+export default function CutoutStudio({source,canReplace=false,slideNumber,onClose,onApply}:Props){
   const worker=useRef<Worker|null>(null), current=useRef(0),revision=useRef(0),fileInput=useRef<HTMLInputElement>(null),fileUrl=useRef<string|null>(null),original=useRef<Loaded|null>(null),live=useRef(true);
   const [loaded,setLoaded]=useState<Loaded|null>(null),[phase,setPhase]=useState<Phase>("empty"),[status,setStatus]=useState("사진을 선택하세요."),[detail,setDetail]=useState("");
-  const [points,setPoints]=useState<Prompt[]>([]),[mode,setMode]=useState<0|1>(1),[mask,setMask]=useState<MaskResult|null>(null),[candidate,setCandidate]=useState(0),[preview,setPreview]=useState<"mask"|"cutout"|"original">("mask"),[applying,setApplying]=useState(false),[trim,setTrim]=useState(true);
+  const [points,setPoints]=useState<Prompt[]>([]),[mode,setMode]=useState<0|1>(1),[mask,setMask]=useState<MaskResult|null>(null),[candidate,setCandidate]=useState(0),[preview,setPreview]=useState<"mask"|"cutout"|"original">("mask"),[applying,setApplying]=useState(false),[trim,setTrim]=useState(!canReplace);
+  const [applyMode,setApplyMode]=useState<"replace"|"new">(canReplace?"replace":"new"),[sourceChanged,setSourceChanged]=useState(false),[effect,setEffect]=useState<Effect>("original");
   const maskView=useRef<HTMLCanvasElement>(null),resultView=useRef<HTMLCanvasElement>(null),stageRef=useRef<HTMLDivElement>(null);
   const [pan,setPan]=useState(false),[zoom,setZoom]=useState(100),[available,setAvailable]=useState({w:1,h:1}),[brush,setBrush]=useState<"erase"|"restore"|null>(null),[brushSize,setBrushSize]=useState(36),[feather,setFeather]=useState(0),[strokes,setStrokes]=useState<MaskStroke[]>([]),[cursor,setCursor]=useState<MaskPoint|null>(null);
   const panDrag=useRef<{id:number;x:number;y:number;left:number;top:number}|null>(null);
@@ -103,8 +108,8 @@ export default function CutoutStudio({source,slideNumber,onClose,onApply}:Props)
     if(!mask||!loaded||!choice)return;
     if(maskView.current)drawOverlay(choice.alpha);
     const result=resultView.current;
-    if(result&&bounds){const cut=composePhoto(loaded,mask,choice,trim,feather);result.width=cut.width;result.height=cut.height;result.getContext("2d")!.drawImage(cut,0,0);}
-  },[mask,choice,loaded,preview,trim,feather,bounds]);
+    if(result&&bounds){const cut=composePhoto(loaded,mask,choice,trim,feather,effect);result.width=cut.width;result.height=cut.height;result.getContext("2d")!.drawImage(cut,0,0);}
+  },[mask,choice,loaded,preview,trim,feather,bounds,effect]);
   function normalizedPoint(e:ReactPointerEvent<HTMLDivElement>){
     const r=e.currentTarget.getBoundingClientRect(),clamp=(x:number)=>Math.max(0,Math.min(1,x));return {x:clamp((e.clientX-r.left)/r.width),y:clamp((e.clientY-r.top)/r.height)};
   }
@@ -140,20 +145,20 @@ export default function CutoutStudio({source,slideNumber,onClose,onApply}:Props)
   }
   function pick(file?:File){
     if(!file)return;
-    if(!file.type.startsWith("image/")&&!/\.(png|jpe?g|webp|avif|gif)$/i.test(file.name)){setDetail("PNG, JPG, WebP 등 이미지 파일을 선택하세요.");return;}if(phase==="loading"||phase==="selecting")releaseWorker();if(fileUrl.current)URL.revokeObjectURL(fileUrl.current);const url=URL.createObjectURL(file);fileUrl.current=url;void loadPhoto(url,file.name);
+    if(!file.type.startsWith("image/")&&!/\.(png|jpe?g|webp|avif|gif)$/i.test(file.name)){setDetail("PNG, JPG, WebP 등 이미지 파일을 선택하세요.");return;}setSourceChanged(true);setApplyMode("new");setTrim(true);if(phase==="loading"||phase==="selecting")releaseWorker();if(fileUrl.current)URL.revokeObjectURL(fileUrl.current);const url=URL.createObjectURL(file);fileUrl.current=url;void loadPhoto(url,file.name);
   }
   const canApply=!!mask&&!!bounds&&phase==="ready"&&!applying;
   async function makeFile(){const src=original.current;if(!src||!mask)throw Error("먼저 피사체를 선택해 주세요.");
-    if(!choice)throw Error("피사체를 선택해 주세요.");const result=composePhoto(src,mask,choice,trim,feather);
+    if(!choice)throw Error("피사체를 선택해 주세요.");const result=composePhoto(src,mask,choice,trim,feather,effect);
     const blob=await imageBlob(result);return new File([blob],src.name.replace(/\.[^.]+$/,"")+"-누끼.png",{type:"image/png"});}
-  async function apply(){if(!canApply)return;setApplying(true);setDetail("");try{await onApply(await makeFile());}catch(error){if(live.current){setDetail(error instanceof Error?error.message:"레이어를 추가하지 못했습니다.");setApplying(false);}}}
+  async function apply(){if(!canApply)return;setApplying(true);setDetail("");try{await onApply(await makeFile(),applyMode);}catch(error){if(live.current){setDetail(error instanceof Error?error.message:"레이어를 추가하지 못했습니다.");setApplying(false);}}}
   async function download(){if(!canApply)return;try{const f=await makeFile(),url=URL.createObjectURL(f);const a=document.createElement("a");a.href=url;a.download=f.name;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),2000);}catch(error){setDetail(error instanceof Error?error.message:"저장하지 못했습니다.");}}
   const waiting=phase==="loading"||phase==="selecting";
   return <div className="cutout-studio" role="dialog" aria-modal="true" aria-label="이미지 누끼 작업실">
     <header className="cutout-header">
       <button className="button secondary cutout-back" onClick={onClose} disabled={applying}><ArrowLeft size={17}/> 편집기로 돌아가기</button>
       <div className="cutout-heading"><Scissors size={20}/><h1>이미지 누끼 작업실</h1></div>
-      <button className="button primary" onClick={apply} disabled={!canApply}><Check size={17}/>{applying?"추가 중…":slideNumber+"번 슬라이드에 추가"}</button>
+      <button className="button primary" onClick={apply} disabled={!canApply}><Check size={17}/>{applying?"적용 중…":applyMode==="replace"?"선택 사진 교체":slideNumber+"번 슬라이드에 추가"}</button>
     </header>
     <div className="cutout-body">
       <main className="cutout-workspace">
@@ -187,14 +192,14 @@ export default function CutoutStudio({source,slideNumber,onClose,onApply}:Props)
         <div className="cutout-inspector-section"><h3>선택 결과</h3>
           {mask?<><div className="cutout-candidates">{mask.candidates.map((c,i)=><button key={i} type="button" className={candidate===i?"selected":""} aria-pressed={candidate===i} disabled={waiting} onClick={()=>setCandidate(i)}>{thumbnails[i]&&<img className="candidate-thumbnail" src={thumbnails[i]} alt=""/>}영역 {i+1}<small>{Math.round(c.score*100)}%</small></button>)}</div><p className="cutout-help">여러 영역 후보 중 피사체 전체에 가장 잘 맞는 결과를 선택하세요. 점수는 모델의 추정값입니다.</p></>:<p className="cutout-help">피사체를 선택하면 최대 3가지 마스크 후보를 비교할 수 있어요.</p>}
           {mask&&<div className="cutout-refinement"><h3>경계 보정</h3><div className="cutout-brush-tools"><button type="button" aria-pressed={brush==="erase"} disabled={waiting||applying} onClick={()=>{setBrush("erase");setPan(false);setPreview("mask");}}><Eraser size={16}/> 지우기</button><button type="button" aria-pressed={brush==="restore"} disabled={waiting||applying} onClick={()=>{setBrush("restore");setPan(false);setPreview("mask");}}><Brush size={16}/> 복원</button></div><div className="cutout-number-row"><span>브러시 크기</span><NumberScrub label="브러시 크기" unit="px" min={4} max={200} value={brushSize} onChange={setBrushSize}/></div><div className="cutout-number-row"><span>경계 흐림</span><NumberScrub label="경계 흐림" unit="px" min={0} max={4} step={.5} value={feather} onChange={setFeather}/></div><div className="cutout-action-row"><button className="button secondary" disabled={!strokes.length||waiting} onClick={()=>setStrokes(s=>s.slice(0,-1))}><Undo2 size={15}/> 보정 취소</button><button className="button secondary" disabled={!strokes.length||waiting} onClick={()=>setStrokes([])}>보정 초기화</button></div><p className="cutout-help">확대 후 경계를 드래그하세요. AI 후보를 바꿔도 보정은 유지됩니다.</p></div>}
-          <label className="cutout-checkbox"><input type="checkbox" checked={trim} onChange={e=>setTrim(e.target.checked)}/> 투명 여백 자르고 추가</label>{bounds&&<p className="cutout-output-size">출력 {bounds.width} × {bounds.height} px</p>}{mask&&!bounds&&<p className="cutout-error">선택 영역이 비어 있습니다. 복원 또는 다른 영역을 선택하세요.</p>}
+          <div className="cutout-output-controls"><label>사진 효과<select aria-label="누끼 사진 효과" value={effect} onChange={e=>{setEffect(e.target.value as Effect);if(mask)setPreview("cutout");}}><option value="original">원본 색상</option><option value="mono">흑백</option><option value="halftone">만화 · 흑백 망점</option></select></label>{canReplace&&!sourceChanged&&<label>적용 방식<select aria-label="누끼 적용 방식" value={applyMode} onChange={e=>{const mode=e.target.value as "replace"|"new";setApplyMode(mode);setTrim(mode==="new");}}><option value="replace">기존 사진 교체 · 원본 보존</option><option value="new">새 레이어 추가</option></select></label>}</div><label className="cutout-checkbox"><input type="checkbox" disabled={applyMode==="replace"} checked={trim} onChange={e=>setTrim(e.target.checked)}/> 투명 여백 자르고 추가</label>{bounds&&<p className="cutout-output-size">출력 {bounds.width} × {bounds.height} px</p>}{mask&&!bounds&&<p className="cutout-error">선택 영역이 비어 있습니다. 복원 또는 다른 영역을 선택하세요.</p>}
         </div>
         <div className="cutout-inspector-section cutout-model-status"><h3>처리 상태</h3><p role="status">{waiting&&<LoaderCircle size={15} className="spin"/>}{status}</p>{detail&&<small className={phase==="error"?"cutout-error":""}>{detail}</small>}
           {phase==="error"&&<button className="button secondary full" onClick={()=>{const src=original.current;releaseWorker();if(src)void loadPhoto(src.image.src,src.name);else fileInput.current?.click();}}>다시 시도</button>}
           {phase==="loading"&&<button className="button secondary full" onClick={()=>{current.current++;releaseWorker();setPhase("empty");setLoaded(null);setMask(null);setPoints([]);setStrokes([]);setStatus("처리를 취소했습니다.");setDetail("");}}>처리 취소</button>}
           <p className="cutout-help">SlimSAM · 브라우저에서 처리 · 최초 모델 다운로드에 시간이 걸릴 수 있습니다.</p>
         </div>
-        <div className="cutout-bottom"><button className="button secondary full" onClick={download} disabled={!canApply}><Download size={17}/> 투명 PNG 저장</button><button className="button primary full" onClick={apply} disabled={!canApply}><Check size={17}/> 슬라이드에 새 레이어 추가</button></div>
+        <div className="cutout-bottom"><button className="button secondary full" onClick={download} disabled={!canApply}><Download size={17}/> 투명 PNG 저장</button><button className="button primary full" onClick={apply} disabled={!canApply}><Check size={17}/> {applyMode==="replace"?"기존 사진 교체":"슬라이드에 새 레이어 추가"}</button></div>
       </aside>
     </div>
     <input type="file" ref={fileInput} accept="image/png,image/jpeg,image/webp,image/avif,image/gif" hidden onChange={e=>{pick(e.target.files?.[0]);e.target.value="";}}/>

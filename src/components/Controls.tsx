@@ -1,5 +1,5 @@
-import { type ReactNode } from "react";
-import { CornerDownRight, Square, Crop, MoveHorizontal, MoveVertical, ZoomIn, Type } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, CornerDownRight, Square, Crop, MoveHorizontal, MoveVertical, ZoomIn, Type } from "lucide-react";
 import NumberScrub from "./NumberScrub";
 import { layouts, type Layout } from "../types/schema";
 export const layoutNames: Record<Layout, string> = {
@@ -65,13 +65,14 @@ export function Section({
   action?: ReactNode;
   children: ReactNode;
 }) {
+  const [open,setOpen]=useState(true);
   return (
     <section className="inspector-section">
       <div className="section-heading">
-        <h3>{title}</h3>
+        <h3><button type="button" className="section-collapse" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{title}{open?<ChevronDown size={12}/>:<ChevronRight size={12}/>}</button></h3>
         {action}
       </div>
-      {children}
+      {open&&children}
     </section>
   );
 }

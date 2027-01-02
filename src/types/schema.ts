@@ -17,6 +17,7 @@ export type FieldBox = {width?:number;height?:number};
 export type Point = { x: number; y: number };
 export type Photo = {
   assetId: string | null;
+  originalAssetId?: string;
   x: number;
   y: number;
   zoom: number;
@@ -29,6 +30,8 @@ export type OpinionRole = "photo" | "body" | "lead" | "tail" | "scrim";
 export type OpinionLayout = { variant: OpinionVariant; photoAspect:number; auto:boolean; sampleCrop?:boolean };
 export type LayerGeometry = {
   id: string;
+  groupId?: string;
+  groupName?: string;
   /** User-facing name for authored design layers. */
   name?: string;
   /** Stable slot role for the optional opinion layout, independent of layer IDs. */
@@ -106,6 +109,8 @@ export type ShapeProps = {
 export type ImageLayer = LayerGeometry & {
   kind?: "image";
   assetId: string;
+  /** Source retained after cutout replacement. */
+  originalAssetId?: string;
   crop?: Crop;
   /** An empty assetId is a native, replaceable photo frame. */
   frame?: { background: string; borderColor: string; borderWidth: number; radius: number; cutout?: boolean };

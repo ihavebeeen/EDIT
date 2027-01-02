@@ -1,10 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type KeyboardEvent } from "react";
+import { createContext,useContext,useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { Pipette, X } from "lucide-react";
 import NumberScrub from "./NumberScrub";
 import { clamp01, colorHex, hsvToRgb, normalizeHex, parseHex, rgbHex, rgbToHsv, type HSV } from "../lib/color";
 export { normalizeHex } from "../lib/color";
 
+export const DocumentColors=createContext<string[]>([]);
+const recentKey="carousel-recent-colors";
+function recentColors():string[]{try{return (JSON.parse(localStorage.getItem(recentKey)||"[]") as string[]).filter(c=>!!parseHex(c)).slice(0,12);}catch{return [];}}
+function rememberColor(value:string){try{const v=normalizeHex(value);if(!v)return;localStorage.setItem(recentKey,JSON.stringify([v,...recentColors().filter(c=>c!==v)].slice(0,12)));}catch{}}
 const fallback={r:0,g:0,b:0,a:1};
 /** Direct RGB input preserves the current alpha unless the pasted code contains its own alpha. */
 function mergeHex(raw:string,value:string){
@@ -25,7 +29,7 @@ function HexInput({value,label,onChange,mixed=false,className=""}:{
   const commit=()=>{
     if(!cancel.current){
       const next=mergeHex(draft,mixed?"#000000":value);
-      if(next&&(mixed||next!==normalizeHex(value)))onChange(next);
+      if(next&&(mixed||next!==normalizeHex(value))){onChange(next);rememberColor(next);}
       setDraft(next?rgbHex(parseHex(next)??fallback).toUpperCase():display);
     }else setDraft(display);
     cancel.current=false;setEditing(false);
@@ -40,6 +44,7 @@ function HexInput({value,label,onChange,mixed=false,className=""}:{
 type PickerProps={value:string;label:string;displayLabel:string;mixed?:boolean;anchor:HTMLButtonElement;onChange:(v:string)=>void;onClose:()=>void;begin?:()=>void;end?:()=>void};
 type Channel="sv"|"hue"|"alpha";
 function ColorPopover({value,label,displayLabel,anchor,onChange,onClose,begin,end,mixed}:PickerProps){
+  const docColors=useContext(DocumentColors),[recent,setRecent]=useState(recentColors);
   const root=useRef<HTMLDivElement>(null);
   const [pos,setPos]=useState({left:0,top:0,ready:false});
   const [hsv,setHsv]=useState<HSV>(()=>rgbToHsv(parseHex(value)??fallback));
@@ -87,9 +92,9 @@ function ColorPopover({value,label,displayLabel,anchor,onChange,onClose,begin,en
     return {
       onPointerDown:(e:PointerEvent<HTMLDivElement>)=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();(document.activeElement as HTMLElement)?.blur();gesture.current={id:e.pointerId,channel};callbacks.current.begin?.();e.currentTarget.setPointerCapture(e.pointerId);point(channel,e);},
       onPointerMove:(e:PointerEvent<HTMLDivElement>)=>{if(gesture.current?.id===e.pointerId&&gesture.current.channel===channel){e.preventDefault();point(channel,e);}},
-      onPointerUp:(e:PointerEvent<HTMLDivElement>)=>{if(gesture.current?.id===e.pointerId){gesture.current=null;callbacks.current.end?.();}},
-      onPointerCancel:(e:PointerEvent<HTMLDivElement>)=>{if(gesture.current?.id===e.pointerId){gesture.current=null;callbacks.current.end?.();}},
-      onLostPointerCapture:(e:PointerEvent<HTMLDivElement>)=>{if(gesture.current?.id===e.pointerId){gesture.current=null;callbacks.current.end?.();}},
+      onPointerUp:(e:PointerEvent<HTMLDivElement>)=>{if(gesture.current?.id===e.pointerId){gesture.current=null;callbacks.current.end?.();if(emitted.current)rememberColor(emitted.current);setRecent(recentColors());}},
+      onPointerCancel:(e:PointerEvent<HTMLDivElement>)=>{if(gesture.current?.id===e.pointerId){gesture.current=null;callbacks.current.end?.();if(emitted.current)rememberColor(emitted.current);setRecent(recentColors());}},
+      onLostPointerCapture:(e:PointerEvent<HTMLDivElement>)=>{if(gesture.current?.id===e.pointerId){gesture.current=null;callbacks.current.end?.();if(emitted.current)rememberColor(emitted.current);setRecent(recentColors());}},
       onKeyDown:(e:KeyboardEvent<HTMLDivElement>)=>{
         if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"].includes(e.key))return;
         e.preventDefault();e.stopPropagation();const old=hsvRef.current,step=e.shiftKey?.1:.01,d=e.key==="ArrowLeft"||e.key==="ArrowDown"?-step:step,edge=e.key==="Home"?0:e.key==="End"?1:null;
@@ -111,6 +116,9 @@ function ColorPopover({value,label,displayLabel,anchor,onChange,onClose,begin,en
     <div className="color-popover-values"><label><span>HEX</span><HexInput value={value} label={label+" 팝오버 HEX"} onChange={onChange}/></label>
       <div className="alpha-input-row"><span>불투명도</span><NumberScrub label={label+" 불투명도 %"} min={0} max={100} unit="%" value={alpha} begin={begin} end={end} onChange={a=>update({...hsvRef.current,a:a/100})}/></div>
     </div>
+    <div className="color-palette-section"><strong>최근 사용</strong><div className="color-palette-row">{(recent.length?recent:[value]).map(c=><button type="button" aria-label={"최근 색 "+c} title={c} key={c} style={{background:c}} onClick={()=>{onChange(c);rememberColor(c);setRecent(recentColors());}}/>)}</div></div>
+    {!!docColors.length&&<div className="color-palette-section"><strong>문서 색상</strong><div className="color-palette-row">{docColors.map(c=><button type="button" aria-label={"문서 색 "+c} title={c} key={c} style={{background:c}} onClick={()=>{onChange(c);rememberColor(c);setRecent(recentColors());}}/>)}</div></div>}
+    <div className="color-palette-section"><button className="color-eye" type="button" disabled={!("EyeDropper" in window)} title={"EyeDropper" in window?"화면에서 색상 추출":"이 브라우저는 화면 색상 추출을 지원하지 않습니다."} onClick={async()=>{try{const Eye=(window as unknown as {EyeDropper:new()=>{open:()=>Promise<{sRGBHex:string}>}}).EyeDropper;const {sRGBHex}=await new Eye().open();onChange(sRGBHex);rememberColor(sRGBHex);setRecent(recentColors());}catch{}}}><Pipette size={13}/> 화면 색상 추출</button></div>
   </div>,document.body);
 }
 export default function ColorField({label,ariaLabel=label,value,onChange,begin,end,mixed=false}:{

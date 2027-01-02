@@ -121,7 +121,7 @@ export default function TemplateLibrary({initialTab,initialTheme,initialMode,onA
       <label className="gallery-search"><Search size={16}/><input aria-label="템플릿 검색" placeholder="디자인 이름으로 검색" value={search} onChange={e=>setSearch(e.target.value)}/></label>
       <div className="theme-grid">
         {shown.map(t=><button className="theme-card" key={themeKey(t.ref)} onClick={()=>open(t)}>
-          {t.ref.source==="built-in"?<NativePage id={t.ref.id as PresetId} index={0}/>:t.coverIndex!==undefined?<Sprite file="covers" index={t.coverIndex} count={staticCount}/>:<span className="gallery-art gallery-custom"><LayoutTemplate size={30}/></span>}
+          {t.ref.source==="built-in"?<NativePage id={t.ref.id as PresetId} index={0}/>:t.coverIndex!==undefined?<Sprite file="covers" index={t.coverIndex} count={staticCount}/>:t.info?<CustomPage info={t.info} index={0}/>:<span className="gallery-art gallery-custom"><LayoutTemplate size={30}/></span>}
           <span className="theme-card-meta"><strong>{t.name}</strong><small>{t.description}</small><span className="theme-count">{t.pages.length}개 페이지 <ChevronRight size={13}/></span></span>
         </button>)}
       </div>

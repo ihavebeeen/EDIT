@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import {chromium} from "playwright";
+import {mkdirSync} from "node:fs";
+const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});
+const errors=[];page.on("pageerror",e=>errors.push(e.message));mkdirSync("browser-qa",{recursive:true});
+const shot=name=>page.screenshot({path:"browser-qa/"+name+".png"});
+const btn=(name,root=page)=>root.getByRole("button",{name,exact:true});
+const left=page.locator(".left-panel"),right=page.locator(".right-panel");
+const frames=page.locator("[data-workspace-frame]");
+const visible=async loc=>loc.waitFor({state:"visible",timeout:20000});
+try{
+ await page.goto("http://127.0.0.1:4173/",{waitUntil:"domcontentloaded"});
+ await visible(page.locator(".workspace-toolbar"));await shot("01-tree");
+ const count=await frames.count();assert(count>0);
+ await page.getByLabel("캔버스 보기").selectOption("grid");await visible(page.locator(".view-grid"));await shot("02-grid");
+ await page.getByLabel("캔버스 보기").selectOption("free");await visible(page.locator(".view-free"));
+ const f=frames.first(),old=await f.evaluate(el=>el.style.left),r=await f.locator(".artboard-label").boundingBox();
+ await page.mouse.move(r.x+r.width/2,r.y+r.height/2);await page.mouse.down();await page.mouse.move(r.x+r.width/2+30,r.y+r.height/2+20,{steps:5});await page.mouse.up();
+ assert.notEqual(await f.evaluate(el=>el.style.left),old);await shot("03-free");
+ await page.getByLabel("캔버스 보기").selectOption("strip");
+ await btn("자유 텍스트 추가",page.locator(".workspace-tool-dock")).click();
+ const row=left.locator(".layer-row").filter({hasText:"텍스트"}).first();await row.click();
+ await btn("글꼴 찾아보기",right).click();await page.getByLabel("글꼴 검색어").fill("Noto Serif");await page.locator(".font-search-options button").first().click();assert.equal(await right.getByLabel("빠른 글꼴").inputValue(),"serif");
+ await right.getByLabel("글자 크기",{exact:true}).fill("36");await right.getByLabel("글자 크기",{exact:true}).press("Enter");
+ await btn("빠른 글자색",right).click();await visible(page.locator(".color-popover"));assert(await page.locator(".color-palette-row button").count()>0);await shot("04-inspector");await page.keyboard.press("Escape");
+ await row.dblclick();await page.getByLabel("레이어 이름").fill("QA 원고");await page.getByLabel("레이어 이름").press("Enter");assert(await left.getByRole("button",{name:"QA 원고",exact:true}).count());
+ await left.getByLabel("레이어 검색").fill("QA 원고");assert.equal(await left.locator(".layer-row").count(),1);await left.getByLabel("레이어 검색").fill("");
+ await btn("대본 입력").click();await visible(page.getByRole("dialog",{name:"캐러셀 원고 편집"}));await shot("05-script");await page.locator(".script-slide-fields textarea").first().fill("QA 본문");await btn("원고 적용").click();assert.equal(await frames.count(),count);
+ await btn("일괄 편집",left).click();await visible(page.getByRole("dialog",{name:"슬라이드 일괄 편집"}));await btn("전체 선택").click();await page.locator(".batch-fields input[type=number]").first().fill("38");await btn("선택 "+count+"장에 적용").click();
+ await btn("프리셋 저장",left).click();await page.locator(".personal-template-name input").fill("QA 개인 프리셋");await btn("저장",page.getByRole("dialog",{name:"내 디자인 프리셋 저장"})).click();await page.getByRole("dialog",{name:"내 디자인 프리셋 저장"}).waitFor({state:"detached"});await page.getByText("내 디자인에 저장했습니다.").waitFor();
+ await btn("구도 검토").click();await visible(page.locator(".composition-review"));await btn("흑백 구도").click();await shot("06-review");await page.keyboard.press("Escape");
+ await btn("내보내기").click();await visible(page.locator(".export-thumb-grid"));await btn("현재 페이지").click();assert.equal(await page.locator(".export-thumb-grid button[aria-pressed=true]").count(),1);await btn("전체 선택",page.locator(".modal")).click();assert.equal(await page.locator(".export-thumb-grid button[aria-pressed=true]").count(),count);await shot("07-export");await page.keyboard.press("Escape");
+ await page.setViewportSize({width:513,height:740});await visible(page.locator(".mobile-navigation"));const h=await page.locator(".canvas-viewport").evaluate(el=>el.clientHeight);await btn("레이어",page.locator(".mobile-navigation")).click();await visible(left.locator(".left-layers"));const h2=await page.locator(".canvas-viewport").evaluate(el=>el.clientHeight);assert(Math.abs(h-h2)<10,JSON.stringify({h,h2}));await shot("08-mobile");
+ assert.deepEqual(errors,[]);console.log("UX rework: tree, grid/free, font/color, script, batch, local preset, review, export range, mobile PASS");
+}finally{await browser.close();}

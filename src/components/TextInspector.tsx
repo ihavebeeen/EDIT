@@ -3,6 +3,7 @@ import { ensureFontStyles } from "../lib/fontLoader";
 import { type FontFamily, type TextStyle, type CharacterStyleKey, type TextRange } from "../types/schema";
 import { fontInfo, fontOptions, typePresets } from "../lib/textStyle";
 import { Range, Section } from "./Controls";
+import FontPicker from "./FontPicker";
 import ColorField from "./ColorField";
 import { AlignLeft, AlignCenter, AlignRight, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, Italic, Underline } from "lucide-react";
 
@@ -28,15 +29,7 @@ export default function TextInspector({ title, value, onChange, begin, end, onRe
         {typePresets.map(p=><button key={p.name} type="button" className="button secondary" onClick={()=>{const {wrap,...style}=p.style;onChange(range?style:p.style);}}>{p.name}</button>)}
       </div>
     </div>
-    <label className="shape-direction-label">글꼴
-      <select aria-label={box?"빠른 글꼴":"서체"} value={isMixed("fontFamily")?"mixed":value.fontFamily ?? "sans"} onChange={e=>{
-        const fontFamily=e.target.value as FontFamily, weights=fontInfo[fontFamily].weights;
-        onChange({fontFamily,...(weights?{fontWeight:weights.reduce((best,w)=>Math.abs(w-value.fontWeight)<Math.abs(best-value.fontWeight)?w:best)}:{})});
-      }}>
-        {isMixed("fontFamily")&&<option value="mixed" disabled>혼합</option>}
-        {fontOptions.map(id=><option key={id} value={id}>{fontInfo[id].name}</option>)}
-      </select>
-    </label>
+    <div className="inspector-property-row"><span className="inspector-property-label">글꼴</span><FontPicker label={box?"빠른 글꼴":"서체"} value={isMixed("fontFamily")?"mixed":value.fontFamily??"sans"} onChange={fontFamily=>{const weights=fontInfo[fontFamily].weights;onChange({fontFamily,...(weights?{fontWeight:weights.reduce((best,w)=>Math.abs(w-value.fontWeight)<Math.abs(best-value.fontWeight)?w:best)}:{})});}}/></div>
     <label className="shape-direction-label">굵기
       <select aria-label="글자 굵기" value={isMixed("fontWeight")?"mixed":value.fontWeight} onChange={e=>onChange({fontWeight:Number(e.target.value)})}>
         {isMixed("fontWeight")&&<option value="mixed" disabled>혼합</option>}

@@ -12,7 +12,7 @@ export type TemplateInfo = {
 type PenpotDeck = {
   id: string; name: string; category: string;
   slides: { name: string; slide: Slide }[];
-  media: Media[]; graphics: Record<string, string>;
+  media: Media[]; graphics: Record<string, string>; height?: Draft["height"];
 };
 const prefix = "__carousel_templates__/";
 const indexKey = "penpot-private-template-index";
@@ -109,12 +109,13 @@ export async function loadPenpotTemplate(info: TemplateInfo, indices?:readonly n
   const ids=new Set<string>();
   for(const {slide} of members) {
     if(slide.photo.assetId)ids.add(slide.photo.assetId);
-    for(const layer of slide.floating)if(isImageLayer(layer)&&layer.assetId)ids.add(layer.assetId);
+    if(slide.photo.originalAssetId)ids.add(slide.photo.originalAssetId);
+    for(const layer of slide.floating)if(isImageLayer(layer)){if(layer.assetId)ids.add(layer.assetId);if(layer.originalAssetId)ids.add(layer.originalAssetId);}
   }
   if(builtin)await Promise.all(Object.entries(deck.graphics).filter(([id])=>ids.has(id)).map(([id,file])=>ensureGraphic(id,file)));
   // Repeated additions are independent editable copies, not shared IDs.
   const draft=newDraft(deck.name);
-  return { ...draft, slides:members.map(({slide})=>{
+  return { ...draft, height:deck.height===1440?1440:1350, slides:members.map(({slide})=>{
     const refined=builtin?refinePenpotTypography(slide,deck.category):slide;
     return {...refined,id:uid(),floating:refined.floating.map(l=>({...l,id:uid()}))};
   }),media:deck.media.filter(m=>ids.has(m.id)) };
@@ -164,4 +165,20 @@ export async function importPenpotTemplates(files:File[],progress?:(status:strin
     await saveBlob(indexKey,jsonBlob([...merged.values()]));
   }
   return installed;
+}
+
+/** Save a local, editable snapshot, without uploading the user's artwork. */
+export async function savePersonalTemplate(draft:Draft,name:string,ids?:string[]):Promise<TemplateInfo>{
+  const selected=ids?.length?draft.slides.filter(s=>ids.includes(s.id)):draft.slides;
+  if(!selected.length||selected.length>100)throw Error("1~100개의 슬라이드를 선택하세요.");
+  const all=await listStoredPenpotTemplates();
+  if(all.length>=200)throw Error("개인 템플릿 저장 한도에 도달했습니다.");
+  const id="local-"+uid(),label=name.trim()||draft.name;
+  const mediaIds=new Set<string>();for(const s of selected){if(s.photo.assetId)mediaIds.add(s.photo.assetId);if(s.photo.originalAssetId)mediaIds.add(s.photo.originalAssetId);for(const l of s.floating)if(isImageLayer(l)){if(l.assetId)mediaIds.add(l.assetId);if(l.originalAssetId)mediaIds.add(l.originalAssetId);}}
+  const slides=selected.map((s,i)=>({name:(s.layout==="freeform"?s.floating.find((l):l is import("../types/schema").TextLayer=>l.kind==="text"&&!l.hidden)?.text:s.content.title)?.replace(/\n/g," ").slice(0,80)||"페이지 "+(i+1),slide:structuredClone(s)}));
+  const deck:PenpotDeck={id,name:label,category:"내 디자인 · 편집 가능한 프리셋",height:draft.height,slides,media:draft.media.filter(m=>mediaIds.has(m.id)),graphics:{}};
+  const info:TemplateInfo={id,name:label,category:deck.category,count:slides.length,images:mediaIds.size,file:"decks/"+id+".json",slides:slides.map(s=>s.name),source:"custom"};
+  // Legacy images may omit kind. Normalize only the snapshot.
+  for(const {slide} of slides)slide.floating=slide.floating.map(l=>isImageLayer(l)?{...l,kind:"image"}:l);
+  validateDeck(deck,info);await saveBlob(deckKey(id),jsonBlob(deck));await saveBlob(indexKey,jsonBlob([...all,info]));return info;
 }
