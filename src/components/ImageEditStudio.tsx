@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState,type DragEvent} from "react";
 import {ImagePlus,Scissors,Sparkles,Scan,Upload,X,LoaderCircle} from "lucide-react";
 import ImageEditorModal from "./ImageEditorModal";
 import CutoutStudio,{type CutoutAvailability,type CutoutHandle,type CutoutOutputs,type CutoutPair} from "./CutoutStudio";
-import EffectStudio,{renderFileEffects,type EffectCommit,type EffectSource} from "./EffectStudio";
+import EffectStudio,{renderFileEffects,type EffectCommit,type EffectSource,type EffectComposite} from "./EffectStudio";
 import {clipboardImages} from "../lib/assets";
 import {normalizeEffects,type EffectStep} from "../lib/imageEffects";
 import "./ImageEditStudio.css";
@@ -28,13 +28,14 @@ export default function ImageEditStudio({source:initialSource,initialTab,canRepl
   const cutout=useRef<CutoutHandle>(null),fileInput=useRef<HTMLInputElement>(null),ownedSource=useRef<string|undefined>(undefined),derived=useRef<Snapshot|null>(null);
   const recipes=useRef<Record<Scope,EffectStep[]>>({original:normalizeEffects(initialSource?.steps),subject:[],background:[]});
   const [sourceRevision,setSourceRevision]=useState(0);
+  const preferCombined=useRef(true);
   const releaseDerived=()=>{if(derived.current){URL.revokeObjectURL(derived.current.subjectUrl);if(derived.current.backgroundUrl)URL.revokeObjectURL(derived.current.backgroundUrl);derived.current=null;}};
   useEffect(()=>()=>{releaseDerived();if(ownedSource.current)URL.revokeObjectURL(ownedSource.current);},[]);
   const pick=useCallback((file?:File)=>{
     if(!file)return;if(!file.type.startsWith("image/")&&!/\.(png|jpe?g|webp|avif|gif)$/i.test(file.name)){setNotice("PNG, JPG, WebP 등 이미지 파일을 선택하세요.");return;}
     if(ownedSource.current)URL.revokeObjectURL(ownedSource.current);releaseDerived();
     const url=URL.createObjectURL(file);ownedSource.current=url;
-    recipes.current={original:[],subject:[],background:[]};setSource({url,name:file.name,steps:[]});setNewSource(file);setSourceRevision(v=>v+1);
+    preferCombined.current=true;recipes.current={original:[],subject:[],background:[]};setSource({url,name:file.name,steps:[]});setNewSource(file);setSourceRevision(v=>v+1);
     setSnapshot(null);setAvailability(emptyAvailability);setScope("original");setNotice("");setPreparing(false);setVisited(tab!=="effects");
   },[tab]);
   useEffect(()=>{
@@ -78,6 +79,10 @@ export default function ImageEditStudio({source:initialSource,initialTab,canRepl
   }
   const currentSnapshot=snapshot?.version===availability.version?snapshot:null;
   const effectSource=scope==="original"?source:scope==="subject"&&currentSnapshot?{url:currentSnapshot.subjectUrl,name:currentSnapshot.subject.name,steps:recipes.current.subject}:scope==="background"&&currentSnapshot?.pair&&currentSnapshot.backgroundUrl?{url:currentSnapshot.backgroundUrl,name:currentSnapshot.pair.background.name,steps:recipes.current.background}:undefined;
+  const composite:EffectComposite|undefined=currentSnapshot?.pair&&currentSnapshot.backgroundUrl&&scope!=="original"?{
+    active:scope,other:scope==="subject"?{url:currentSnapshot.backgroundUrl,name:currentSnapshot.pair.background.name,steps:recipes.current.background}:{url:currentSnapshot.subjectUrl,name:currentSnapshot.subject.name,steps:recipes.current.subject},
+    bounds:currentSnapshot.pair.bounds,defaultCombined:preferCombined.current,onViewChange:value=>{preferCombined.current=value;}
+  }:undefined;
   function drop(e:DragEvent){if(e.defaultPrevented)return;e.preventDefault();if(!applying&&e.dataTransfer.files.length)pick(e.dataTransfer.files[0]);}
   return <ImageEditorModal className="image-edit-studio" label="이미지 편집" onClose={onClose} applying={applying}>
     <header className="image-edit-header">
@@ -98,7 +103,7 @@ export default function ImageEditStudio({source:initialSource,initialTab,canRepl
           <CutoutStudio key={sourceRevision} ref={cutout} source={source} canReplace={canReplace&&!newSource} canTrimPair={canTrimPair&&!newSource} tab={tab} onPick={pick} onChooseFile={chooseFile} onTab={switchTab} onEffect={s=>switchTab("effects",s)} onAvailability={setAvailability} onApplying={setApplying} onApply={commitCutout} onApplyPair={commitPair}/>
         </div>}
         {tab==="effects"&&<div id="image-edit-panel-effects" role="tabpanel" aria-labelledby="image-edit-tab-effects" className="image-edit-panel">
-          {effectSource?<EffectStudio key={scope+"-"+effectSource.url} source={{...effectSource,steps:recipes.current[scope]}} onStepsChange={remember} onApplying={setApplying} onApply={applyEffects} applyDescription={scope==="original"?"원본 사진 효과 적용":currentSnapshot?.pair?"인물 + 배경 레이어 적용":"누끼와 효과 적용"}/>:<div className="image-edit-loading">{notice?<><p>{notice}</p><button className="button secondary" onClick={()=>setScope("original")}>원본 사진 편집</button></>:<><LoaderCircle className="spin" size={22}/> {preparing?"선택 결과 준비 중…":"효과 적용 대상 불러오는 중…"}</>}</div>}
+          {effectSource?<EffectStudio key={scope+"-"+effectSource.url} composite={composite} source={{...effectSource,steps:recipes.current[scope]}} onStepsChange={remember} onApplying={setApplying} onApply={applyEffects} applyDescription={scope==="original"?"원본 사진 효과 적용":currentSnapshot?.pair?"인물 + 배경 레이어 적용":"누끼와 효과 적용"}/>:<div className="image-edit-loading">{notice?<><p>{notice}</p><button className="button secondary" onClick={()=>setScope("original")}>원본 사진 편집</button></>:<><LoaderCircle className="spin" size={22}/> {preparing?"선택 결과 준비 중…":"효과 적용 대상 불러오는 중…"}</>}</div>}
         </div>}
       </>}
     </div>

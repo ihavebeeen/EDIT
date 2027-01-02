@@ -60,9 +60,21 @@ try{
  assert.equal(bg.width,original.width);assert.equal(bg.height,original.height);
  const metrics=changeMetrics(original,bg,mask.alpha,mask.w,mask.h);console.log("LA MA PIXEL METRICS",metrics);assert(metrics.changedInside>metrics.inside*.35);assert(metrics.changedOutside===0);
  await tab("효과").click();assert.equal(await studio.getByLabel("효과 적용 대상").inputValue(),"background");
- await effectButton("CMYK 망점 추가").click({timeout:60000});await readyEffect();await shot("04b-background-effects");
- await studio.getByLabel("효과 적용 대상").selectOption("subject");await readyEffect();assert.match(await studio.locator(".fx-stack-row").innerText(),/만화 망점/);
- await studio.getByLabel("효과 적용 대상").selectOption("background");await readyEffect();assert.match(await studio.locator(".fx-stack-row").innerText(),/CMYK 망점/);
+ const combined=studio.getByLabel("인물과 배경 합성 미리보기",{exact:true});
+ const compositePixels=async()=>{await readyEffect();assert.equal(await effectButton("합성 미리보기").getAttribute("aria-pressed"),"true");return combined.evaluate(c=>c.toDataURL("image/png").split(",")[1]);};
+ // The merged preview appears automatically after restoration, even before adding a background effect.
+ const beforeBg=await compositePixels();
+ await effectButton("CMYK 망점 추가").click({timeout:60000});const finalCombined=await compositePixels();assert.notEqual(finalCombined,beforeBg,"background effect must change merged pixels");
+ writeFileSync("browser-qa/composite-preview.png",Buffer.from(finalCombined,"base64"));await shot("04b-background-effects");
+ await studio.getByLabel("효과 적용 대상").selectOption("subject");assert.equal(await compositePixels(),finalCombined,"switching target must preserve the exact composition");assert.match(await studio.locator(".fx-stack-row").innerText(),/만화 망점/);
+ await effectButton("효과 끄기 · 만화 망점").click();assert.notEqual(await compositePixels(),finalCombined,"subject effect must update merged pixels without changing background");
+ await effectButton("효과 켜기 · 만화 망점").click();assert.equal(await compositePixels(),finalCombined);
+ await effectButton("개별 효과 미리보기").click();await studio.getByLabel("효과 미리보기 이미지",{exact:true}).waitFor();assert.equal(await combined.count(),0);
+ await effectButton("합성 미리보기").click();assert.equal(await compositePixels(),finalCombined);
+ await shot("04c-subject-in-composite");
+ for(const [width,height] of [[375,812],[320,680],[812,375]]){await page.setViewportSize({width,height});const dim=await studio.evaluate(e=>{const d=e.getBoundingClientRect(),bar=e.querySelector(".fx-viewbar"),stage=e.querySelector(".fx-stage");return {inside:d.left>=3&&d.right<=innerWidth-3&&d.top>=3&&d.bottom<=innerHeight-3,bar:bar.clientWidth,scroll:bar.scrollWidth,stage:stage.clientHeight,doc:document.documentElement.scrollWidth,vw:innerWidth};});assert(dim.inside&&dim.bar+1>=dim.scroll&&dim.stage>55&&dim.doc===dim.vw,JSON.stringify(dim));await shot("composite-mobile-"+width+"x"+height);}
+ await page.setViewportSize({width:1440,height:960});
+ await studio.getByLabel("효과 적용 대상").selectOption("background");assert.equal(await compositePixels(),finalCombined);assert.match(await studio.locator(".fx-stack-row").innerText(),/CMYK 망점/);
  assert.equal(await studio.getAttribute("data-test-session"),"same-dialog");
  await effectButton("편집기에 적용").click();await studio.waitFor({state:"detached",timeout:120000});
  await row("인물 · direct-paste").waitFor();await row("복원 배경 · direct-paste").waitFor();
@@ -70,6 +82,12 @@ try{
  const foreground=frame.locator('[data-element="'+fgId+'"]'),background=frame.locator('[data-element="'+originalId+'"]');
  const pixels=await foreground.locator("img").evaluate(async i=>{await i.decode();const c=document.createElement("canvas");c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext("2d").drawImage(i,0,0);let transparent=0,opaque=0;const a=c.getContext("2d").getImageData(0,0,c.width,c.height).data;for(let j=3;j<a.length;j+=4){if(a[j]===0)transparent++;if(a[j]===255)opaque++;}return {transparent,opaque};});
  assert(pixels.transparent>0&&pixels.opaque>0);console.log("SUBJECT ALPHA",pixels);
+ // Reconstruct the eventual image from the two actual persisted layer files
+ // and their canvas geometry; the preview must match, not merely resemble it.
+ const stacked=await page.evaluate(async({bgId,fgId})=>{const root=document.querySelector("[data-workspace-frame]"),b=root.querySelector('[data-element="'+bgId+'"]'),f=root.querySelector('[data-element="'+fgId+'"]'),bi=b.querySelector("img"),fi=f.querySelector("img");await Promise.all([bi.decode(),fi.decode()]);const c=document.createElement("canvas");c.width=bi.naturalWidth;c.height=bi.naturalHeight;const k=Math.min(parseFloat(b.style.width)/c.width,parseFloat(b.style.height)/c.height),x=Math.round((parseFloat(f.style.left)-parseFloat(b.style.left)-(parseFloat(b.style.width)-c.width*k)/2)/k),y=Math.round((parseFloat(f.style.top)-parseFloat(b.style.top)-(parseFloat(b.style.height)-c.height*k)/2)/k);const ctx=c.getContext("2d");ctx.drawImage(bi,0,0);ctx.drawImage(fi,x,y);return {png:c.toDataURL("image/png").split(",")[1],x,y};},{bgId:originalId,fgId});
+ const previewPng=PNG.sync.read(Buffer.from(finalCombined,"base64")),actualPng=PNG.sync.read(Buffer.from(stacked.png,"base64"));assert.equal(previewPng.width,actualPng.width);assert.equal(previewPng.height,actualPng.height);let totalDifference=0,largeDifference=0;for(let i=0;i<previewPng.data.length;i++){const d=Math.abs(previewPng.data[i]-actualPng.data[i]);totalDifference+=d;if(d>2)largeDifference++;}
+ const meanDifference=totalDifference/previewPng.data.length,largeFraction=largeDifference/previewPng.data.length;console.log("COMPOSITE VS SAVED LAYERS",{x:stacked.x,y:stacked.y,meanDifference,largeFraction});assert(meanDifference<.1&&largeFraction<.005,"merged preview must match persisted plates and their positions");
+ writeFileSync("browser-qa/composite-from-saved-layers.png",Buffer.from(stacked.png,"base64"));
  await shot("05-split-layers");
  for(const [name,effect] of [["인물 · direct-paste","만화 망점"],["복원 배경 · direct-paste","CMYK 망점"]]){
    await row(name).click();await page.locator(".right-panel").getByRole("button",{name:"이미지 편집",exact:true}).click();await studio.waitFor();await readyEffect();assert.match(await studio.locator(".fx-stack-row").innerText(),new RegExp(effect));await effectButton("취소").click();await studio.waitFor({state:"detached"});
