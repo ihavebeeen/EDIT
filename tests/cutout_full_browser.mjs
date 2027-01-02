@@ -35,6 +35,18 @@ try{
      const fit=await stage.boundingBox();await studio.getByRole('button',{name:'누끼 확대',exact:true}).click();await page.waitForFunction(w=>document.querySelector('.cutout-image').getBoundingClientRect().width>w*1.4,fit.width);await studio.getByRole('button',{name:'누끼 화면 이동',exact:true}).click();await shot('station-zoom-refinement');await studio.getByRole('button',{name:'누끼 화면에 맞춤',exact:true}).click();await studio.getByRole('button',{name:'누끼 화면 이동',exact:true}).click();
 
    }
+   if(name==='market'||name==='records'){
+     const landmarks=name==='market'?[[.70,.34],[.75,.55],[.73,.84],[.66,.96]]:[[.38,.25],[.37,.43],[.37,.61],[.39,.70]];
+     const outside=name==='market'?[.92,.56]:[.64,.43];
+     await studio.getByRole('button',{name:/포함/}).click();for(const [px,py] of landmarks)await click(px,py);
+     await studio.getByRole('button',{name:/제외/}).click();await click(...outside);
+     const masks=studio.locator('.cutout-candidates button');let candidates=[];
+     for(let k=0;k<await masks.count();k++){await masks.nth(k).click();await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));const q=await studio.locator('.cutout-mask').evaluate((c,pts)=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let top=c.height,bottom=-1,left=c.width,right=-1,area=0;for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++)if(d[(y*c.width+x)*4+3]>127){top=Math.min(top,y);bottom=Math.max(bottom,y);left=Math.min(left,x);right=Math.max(right,x);area++;}const included=pts.map(([x,y])=>d[(Math.min(c.height-1,Math.round(y*(c.height-1)))*c.width+Math.min(c.width-1,Math.round(x*(c.width-1))))*4+3]>127);return{top:top/c.height,bottom:bottom/c.height,left:left/c.width,right:right/c.width,area:area/(c.width*c.height),included};},landmarks);candidates.push({k,...q});}
+     console.log(name+' whole-subject candidate metrics',JSON.stringify(candidates));
+     const desired=candidates.filter(c=>c.included.every(Boolean)&&c.bottom-c.top>.42).sort((a,b)=>a.area-b.area)[0];
+     assert(desired,name+' multi-point subject-height/landmark check failed '+JSON.stringify(candidates));
+     await masks.nth(desired.k).click();await shot(name+'-whole-subject-mask');
+   }
    await studio.getByRole('button',{name:'누끼 미리보기',exact:true}).click();await studio.locator('.cutout-result').waitFor();await shot(name+'-preview');
    const trim=studio.getByRole('checkbox',{name:/투명 여백/});await trim.uncheck();const untrim=await download('투명 PNG 저장',name+'-full');await trim.check();const cropped=await download('투명 PNG 저장',name+'-trim');assert(cropped.w<=untrim.w&&cropped.h<=untrim.h&&cropped.total<=untrim.total);const actual=await studio.locator('.cutout-result').evaluate(c=>({w:c.width,h:c.height}));assert.deepEqual(actual,{w:cropped.w,h:cropped.h},'Preview dimensions must match downloaded PNG');
  }

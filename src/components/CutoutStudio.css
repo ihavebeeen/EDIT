@@ -86,3 +86,5 @@
 }
 @media(max-width:420px){.cutout-viewbar{justify-content:flex-start}.cutout-view-actions{width:100%;justify-content:space-between}.cutout-viewbar .button{font-size:10px}.cutout-viewbar .segmented button{font-size:10px}}
 @media(max-width:950px) and (orientation:landscape) and (max-height:550px){.cutout-body{grid-template-columns:minmax(0,1fr) minmax(250px,38%);grid-template-rows:minmax(0,1fr)}}
+
+.cutout-prompt-count{grid-column:1/-1;font-size:10px;color:var(--muted,#737b70);margin:0;line-height:1.4}

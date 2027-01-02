@@ -34,8 +34,11 @@ function composePhoto(source:Loaded,mask:MaskResult,candidate:Candidate,trim:boo
   ctx.drawImage(alpha,-bounds.x,-bounds.y,source.width,source.height);ctx.globalCompositeOperation="source-over";return c;
 }
 function candidateThumbnail(source:Loaded,mask:MaskResult,candidate:Candidate){
-  const ratio=Math.min(1,96/Math.max(source.width,source.height)),c=canvas(Math.max(1,Math.round(source.width*ratio)),Math.max(1,Math.round(source.height*ratio))),ctx=c.getContext("2d")!;
-  ctx.drawImage(source.image,0,0,c.width,c.height);ctx.globalCompositeOperation="destination-in";ctx.drawImage(alphaCanvas(mask,candidate),0,0,c.width,c.height);
+  const bounds=cropBounds(candidate.alpha,mask.width,mask.height,source.width,source.height,true);
+  if(!bounds)return canvas(1,1).toDataURL("image/png");
+  const ratio=Math.min(1,96/Math.max(bounds.width,bounds.height)),c=canvas(Math.max(1,Math.round(bounds.width*ratio)),Math.max(1,Math.round(bounds.height*ratio))),ctx=c.getContext("2d")!;
+  ctx.drawImage(source.image,-bounds.x*ratio,-bounds.y*ratio,source.width*ratio,source.height*ratio);
+  ctx.globalCompositeOperation="destination-in";ctx.drawImage(alphaCanvas(mask,candidate),-bounds.x*ratio,-bounds.y*ratio,source.width*ratio,source.height*ratio);
   return c.toDataURL("image/png");
 }
 export default function CutoutStudio({source,slideNumber,onClose,onApply}:Props){
@@ -175,11 +178,11 @@ export default function CutoutStudio({source,slideNumber,onClose,onApply}:Props)
         <footer className="cutout-footer"><span>{loaded?loaded.name+" · 원본 "+loaded.width+" × "+loaded.height+(bounds?" · 출력 "+bounds.width+" × "+bounds.height:""):"PNG, JPG 또는 WebP"}</span><span>원본 사진은 변경되지 않음</span></footer>
       </main>
       <aside className="cutout-inspector">
-        <div className="cutout-inspector-title"><h2>피사체 선택</h2><p>남길 부분은 +, 지울 부분은 −로 클릭하세요.</p></div>
+        <div className="cutout-inspector-title"><h2>피사체 선택</h2><p>남길 부분은 +, 지울 부분은 −로 클릭하세요. 전체가 선택되지 않으면 머리·몸·다리처럼 빠진 부분에 +를 추가하세요.</p></div>
         <div className="cutout-tools">
           <button className={"cutout-tool "+(mode===1&&!brush?"active":"")} aria-pressed={mode===1&&!brush} onClick={()=>{setMode(1);setBrush(null);setPan(false);setPreview("mask");}}><span className="cutout-tool-mark positive"><Plus size={20}/></span><span><strong>포함</strong><small>남길 대상 클릭</small></span></button>
           <button className={"cutout-tool "+(mode===0&&!brush?"active":"")} aria-pressed={mode===0&&!brush} onClick={()=>{setMode(0);setBrush(null);setPan(false);setPreview("mask");}}><span className="cutout-tool-mark negative"><Minus size={20}/></span><span><strong>제외</strong><small>배경·불필요한 부분 클릭</small></span></button>
-          <div className="cutout-action-row"><button className="button secondary" disabled={!points.length||waiting||phase==="error"} onClick={()=>submitPoints(points.slice(0,-1))}><Undo2 size={16}/> 마지막 취소</button><button className="button secondary" disabled={!points.length||waiting||phase==="error"} onClick={()=>{setStrokes([]);submitPoints([]);}}><RotateCcw size={16}/> 초기화</button></div>
+          <p className="cutout-prompt-count">{points.length} / 30개 선택점{points.length>=30?" · 마지막 선택을 취소하거나 초기화하세요.":""}</p><div className="cutout-action-row"><button className="button secondary" disabled={!points.length||waiting||phase==="error"} onClick={()=>submitPoints(points.slice(0,-1))}><Undo2 size={16}/> 마지막 취소</button><button className="button secondary" disabled={!points.length||waiting||phase==="error"} onClick={()=>{setStrokes([]);submitPoints([]);}}><RotateCcw size={16}/> 초기화</button></div>
         </div>
         <div className="cutout-inspector-section"><h3>선택 결과</h3>
           {mask?<><div className="cutout-candidates">{mask.candidates.map((c,i)=><button key={i} type="button" className={candidate===i?"selected":""} aria-pressed={candidate===i} disabled={waiting} onClick={()=>setCandidate(i)}>{thumbnails[i]&&<img className="candidate-thumbnail" src={thumbnails[i]} alt=""/>}영역 {i+1}<small>{Math.round(c.score*100)}%</small></button>)}</div><p className="cutout-help">여러 영역 후보 중 피사체 전체에 가장 잘 맞는 결과를 선택하세요. 점수는 모델의 추정값입니다.</p></>:<p className="cutout-help">피사체를 선택하면 최대 3가지 마스크 후보를 비교할 수 있어요.</p>}
